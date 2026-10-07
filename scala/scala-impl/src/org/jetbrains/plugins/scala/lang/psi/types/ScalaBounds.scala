@@ -174,7 +174,8 @@ trait ScalaBounds extends api.Bounds {
       }
     }
 
-    def getSuperClasses: Seq[ClassLike] = {
+    // Computed once per instance: the lub walk and `allBaseClasses` both revisit the same infos.
+    lazy val getSuperClasses: Seq[ClassLike] = {
       // asSeenFrom anchor for this class's OWN superTypes list is the class itself
       // (scalac's `sym.info.asSeenFrom(pre, sym)`, not `sym.owner` as for a member) -
       // getNamedElement IS the class whose supertypes are being viewed, except when
@@ -206,6 +207,19 @@ trait ScalaBounds extends api.Bounds {
             case t                           => Seq(new ClassLike(t))
           }
       }): @nowarn("msg=unreachable code")
+    }
+
+    /** This class and its base classes, each class once, in depth-first pre-order. */
+    lazy val allBaseClasses: Seq[ClassLike] = {
+      val visited = mutable.HashSet.empty[PsiNamedElement]
+      val out     = mutable.ArrayBuffer.empty[ClassLike]
+      def go(i: ClassLike): Unit =
+        if (!i.isEmpty && visited.add(i.getNamedElement)) {
+          out += i
+          i.getSuperClasses.foreach(go)
+        }
+      go(this)
+      out.toSeq
     }
 
     private def toType(cls: PsiClass): ScType =
@@ -460,16 +474,10 @@ trait ScalaBounds extends api.Bounds {
     }
   }
 
-  /** `info` itself or the base class of it that designates `target`. */
-  private def findBaseClass(info: ClassLike, target: PsiNamedElement): Option[ClassLike] = {
-    val visited = mutable.HashSet.empty[PsiNamedElement]
-    def go(i: ClassLike): Option[ClassLike] =
-      if (i.isEmpty) None
-      else if (smartEquivalence(i.getNamedElement, target)) Some(i)
-      else if (!visited.add(i.getNamedElement)) None
-      else i.getSuperClasses.iterator.map(go).collectFirst { case Some(found) => found }
-    go(info)
-  }
+  /** `info` itself or the base class of it that designates `target`. `allBaseClasses` is
+   *  built once per `info`, so the lookups for each common base class of a lub share one walk. */
+  private def findBaseClass(info: ClassLike, target: PsiNamedElement): Option[ClassLike] =
+    info.allBaseClasses.find(i => smartEquivalence(i.getNamedElement, target))
 
   private def getTypeForAppending(clazz1: ClassLike, clazz2: ClassLike, baseClass: ClassLike, depth: Int, checkWeak: Boolean)
                                  (implicit stopAddingUpperBound: Boolean, context: Context): ScType = {
