@@ -144,6 +144,9 @@ trait ScalaBounds extends api.Bounds {
 
     private val projectionOption: Option[ScType] = projectionOptionImpl(tp, Set.empty)
 
+    /** The path this class is selected from (`a` in `a.Tree`), if any. */
+    def prefix: Option[ScType] = projectionOption
+
     @tailrec
     private def projectionOptionImpl(tp: ScType, visited: Set[ScType]): Option[ScType] = {
       if (visited(tp))
@@ -441,9 +444,36 @@ trait ScalaBounds extends api.Bounds {
     }
   }
 
+  /**
+   * The designator of the common base class `baseClass` (found among `clazz1`'s base
+   * classes). scalac's `mergePrefixAndArgs` lubs the prefixes under which each operand
+   * reaches the class, so the lub of `a.Tree` and `b.Tree` for distinct paths `a`, `b`
+   * of type `G` is `G#Tree`. Taking `baseClass`'s own prefix would give `a.Tree`, which
+   * `b.Tree` does not conform to.
+   */
+  private def mergedBaseDesignator(baseClass: ClassLike, clazz2: ClassLike)(implicit context: Context): ScType = {
+    val fromLeft = baseClass.baseDesignator
+    (baseClass.prefix, findBaseClass(clazz2, baseClass.getNamedElement).flatMap(_.prefix)) match {
+      // Widen singleton prefixes first: `ClassLike` of `a.type` is empty, so their lub would be `Any`.
+      case (Some(p1), Some(p2)) if !p1.equiv(p2) => ScProjectionType(lub(p1.widen, p2.widen, checkWeak = false), baseClass.getNamedElement)
+      case _                                     => fromLeft
+    }
+  }
+
+  /** `info` itself or the base class of it that designates `target`. */
+  private def findBaseClass(info: ClassLike, target: PsiNamedElement): Option[ClassLike] = {
+    val visited = mutable.HashSet.empty[PsiNamedElement]
+    def go(i: ClassLike): Option[ClassLike] =
+      if (i.isEmpty) None
+      else if (smartEquivalence(i.getNamedElement, target)) Some(i)
+      else if (!visited.add(i.getNamedElement)) None
+      else i.getSuperClasses.iterator.map(go).collectFirst { case Some(found) => found }
+    go(info)
+  }
+
   private def getTypeForAppending(clazz1: ClassLike, clazz2: ClassLike, baseClass: ClassLike, depth: Int, checkWeak: Boolean)
                                  (implicit stopAddingUpperBound: Boolean, context: Context): ScType = {
-    val baseClassDesignator = baseClass.baseDesignator
+    val baseClassDesignator = mergedBaseDesignator(baseClass, clazz2)
     if (baseClass.getTypeParameters.length == 0) return baseClassDesignator
     (baseClass.superSubstitutor(clazz1), baseClass.superSubstitutor(clazz2)) match {
       case (Some(superSubst1), Some(superSubst2)) =>
