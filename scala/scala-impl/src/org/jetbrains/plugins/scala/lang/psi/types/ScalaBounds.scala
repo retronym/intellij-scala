@@ -5,6 +5,7 @@ import com.intellij.psi._
 import org.jetbrains.plugins.scala.extensions._
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params.{ScParameter, ScTypeParam}
 import org.jetbrains.plugins.scala.lang.psi.api.statements.{ScTypeAlias, ScTypeAliasDeclaration, ScTypeAliasDefinition}
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.TypeDefinitionMembers
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.ScTypedDefinition
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScObject, ScTemplateDefinition}
 import org.jetbrains.plugins.scala.lang.psi.types.api._
@@ -409,13 +410,14 @@ trait ScalaBounds extends api.Bounds {
                 val tp = getTypeForAppending(leftClasses(sup._2), rightClasses(sup._3), sup._1, depth, checkWeak)
                 if (tp != Any) buf += tp
               }
-              buf.toArray match {
+              val base = buf.toArray match {
                 case a: Array[ScType] if a.length == 0 => Any
                 case a: Array[ScType] if a.length == 1 => a(0)
                 case many                              => ScCompoundType(many.toSeq, Map.empty, Map.empty)
               }
+              if (context.isScala3) base else refineTypeMembers(base, t1, t2)
             }
-          //todo: refinement for compound types
+          //todo: refinement for term members
         }
       }
       lubWithExpandedAliases(t1, t2).unpackedType
@@ -478,6 +480,53 @@ trait ScalaBounds extends api.Bounds {
    *  built once per `info`, so the lookups for each common base class of a lub share one walk. */
   private def findBaseClass(info: ClassLike, target: PsiNamedElement): Option[ClassLike] =
     info.allBaseClasses.find(i => smartEquivalence(i.getNamedElement, target))
+
+  /**
+   * scalac's `lubRefined`, for type members: a type member that the lub's classes leave abstract and that
+   * both operands define as equivalent aliases keeps that definition as a refinement. The lub of
+   * `SingleAttachment[P]` and `NonemptyAttachments[P]` (both `type Pos = P`) is `Attachments { type Pos = P }`,
+   * not `Attachments`, so an inferred override result still conforms to `Attachments { type Pos = self.Pos }`.
+   */
+  private def refineTypeMembers(lub: ScType, t1: ScType, t2: ScType)(implicit context: Context): ScType = {
+    val classes = lub match {
+      case c: ScCompoundType => c.components.flatMap(_.extractClass)
+      case _                 => lub.extractClass.toSeq
+    }
+    val abstractMembers =
+      classes.iterator
+        .flatMap(TypeDefinitionMembers.getTypes(_).allSignatures)
+        .map(_.namedElement)
+        .collect { case d: ScTypeAliasDeclaration if d.typeParameters.isEmpty => d }
+        .distinctBy(_.name)
+        .toSeq
+
+    // `tp#member` as `tp` defines it: the projection constructor already dealiases a concrete override;
+    // a projection that remains is an alias to read, or still abstract.
+    def aliasOf(tp: ScType, member: ScTypeAlias): Option[ScType] = ScProjectionType(tp, member) match {
+      case proj: ScProjectionType =>
+        proj.aliasType.collect {
+          case alias if alias.ta.is[ScTypeAliasDefinition] && !alias.effectivelyOpaque &&
+            alias.lower.exists(lower => alias.upper.exists(lower.equiv(_))) => alias.upper.get
+        }
+      case dealiased => Some(dealiased)
+    }
+
+    val refinements =
+      if (abstractMembers.isEmpty) Seq.empty
+      else abstractMembers.flatMap { member =>
+        for {
+          alias1 <- aliasOf(t1, member)
+          alias2 <- aliasOf(t2, member)
+          if alias1.equiv(alias2)
+        } yield member.name -> TypeAliasSignature(member, member.name, Seq.empty, alias1, alias1, isDefinition = true, ScSubstitutor.empty)
+      }
+
+    if (refinements.isEmpty) lub
+    else lub match {
+      case c: ScCompoundType => ScCompoundType(c.components, c.signatureMap, c.typesMap ++ refinements)
+      case _                 => ScCompoundType(Seq(lub), Map.empty, refinements.toMap)
+    }
+  }
 
   private def getTypeForAppending(clazz1: ClassLike, clazz2: ClassLike, baseClass: ClassLike, depth: Int, checkWeak: Boolean)
                                  (implicit stopAddingUpperBound: Boolean, context: Context): ScType = {
