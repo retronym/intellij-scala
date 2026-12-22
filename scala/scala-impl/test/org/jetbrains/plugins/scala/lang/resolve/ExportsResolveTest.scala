@@ -165,6 +165,20 @@ class ExportsResolveTest extends SimpleResolveTestBase {
         |""".stripMargin
     )
 
+  // An exported member's `this.type` is re-anchored at the export qualifier path `B.this.a`
+  // (not the type projection `B#a`), so it can be seen from another path `b`.
+  def testSubstThroughPath(): Unit =
+    checkTextHasNoErrors(
+      """
+        |trait A { def foo: this.type = ??? }
+        |trait B {
+        |  val a: A = ???
+        |  export a._
+        |}
+        |def g(b: B): b.a.type = b.foo
+        |""".stripMargin
+    )
+
   def testWildcardSelector(): Unit =
     checkTextHasNoErrors(
       """
@@ -189,6 +203,55 @@ class ExportsResolveTest extends SimpleResolveTestBase {
         |object m extends IMap[String, String]()
         |
         |val xs: Iterable[String] = m.values // xs type hints is Iterable[V]
+        |
+        |""".stripMargin
+    )
+
+  // same as testSCL20702, but the exported val has an explicit type
+  def testSCL20702ExplicitType(): Unit =
+    checkTextHasNoErrors(
+      """
+        |class IMap[K, V] {
+        |  val m: Map[K, V] = Map.empty[K, V]
+        |  export m.*
+        |}
+        |
+        |object m extends IMap[String, String]()
+        |
+        |val xs: Iterable[String] = m.values
+        |
+        |""".stripMargin
+    )
+
+  // same as testSCL20702, but the object doesn't shadow the name of the exported val
+  def testSCL20702WithoutNameClash(): Unit =
+    checkTextHasNoErrors(
+      """
+        |class IMap[K, V] {
+        |  val m = Map.empty[K, V]
+        |  export m.*
+        |}
+        |
+        |object mm extends IMap[String, String]()
+        |
+        |val xs: Iterable[String] = mm.values
+        |
+        |""".stripMargin
+    )
+
+  def testExportedMembersOfValOfLocalClass(): Unit =
+    checkTextHasNoErrors(
+      """
+        |class A { def foo: Int = 1 }
+        |
+        |class Holder {
+        |  val m = new A
+        |  export m.*
+        |}
+        |
+        |object m extends Holder()
+        |
+        |val xs: Int = m.foo
         |
         |""".stripMargin
     )
