@@ -14,7 +14,7 @@ trait ScConstructorOwner extends ScTypeDefinition
   override def parameters: Seq[ScClassParameter] =
     constructor
       .toSeq
-      .flatMap(_.effectiveParameterClauses)
+      .flatMap(_.writtenEffectiveParameterClauses)
       .flatMap(_.unsafeClassParameters)
 
   def secondaryConstructors: Seq[ScFunction] =

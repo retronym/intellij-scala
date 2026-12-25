@@ -8,10 +8,10 @@ import org.jetbrains.plugins.scala.caches.{ModTracker, cachedInUserData}
 import org.jetbrains.plugins.scala.components.libextensions.DynamicExtensionPoint
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
 import org.jetbrains.plugins.scala.lang.psi.api.base.types.ScTypeElement
-import org.jetbrains.plugins.scala.lang.psi.api.statements.{ScFunction, ScValueOrVariable}
+import org.jetbrains.plugins.scala.lang.psi.api.statements.{ScFunction, ScParameterOwner, ScValueOrVariable}
 import org.jetbrains.plugins.scala.lang.psi.api.base.ScModifierList
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.{ScModifierListOwner, ScNamedElement}
-import org.jetbrains.plugins.scala.lang.psi.api.statements.params.{ScClassParameter, ScParameters}
+import org.jetbrains.plugins.scala.lang.psi.api.statements.params.{ScClassParameter, ScParameter, ScParameters}
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.templates.ScTemplateBody
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScMember, ScObject, ScTemplateDefinition, ScTypeDefinition}
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory
@@ -127,6 +127,9 @@ class SyntheticMembersInjector {
     * The written element an injected member stands for, such as the constructor parameter behind an accessor.
     * Navigation from a use of the injected member leads there. Without one it leads to `source`.
     *
+    * When the element is a constructor or method, or a parameter of one, a named argument of an injected method
+    * is a use of the written parameter of the same name.
+    *
     * @param source   class, trait or object the member was injected into
     * @param injected member created from the text this injector returned
     * @return element in the source file
@@ -166,6 +169,32 @@ object SyntheticMembersInjector {
     finally collectingFor.set(outer)
   }
 
+  /**
+   * Called when a question to an injector about `element` leads back to the same question while it is being answered.
+   * The inner question gets the answer of an injector that does nothing. Intended for tests of injectors.
+   */
+  @volatile var onReentered: (SyntheticMembersInjector, String, PsiElement) => Unit = _
+
+  private val beingAsked = ThreadLocal.withInitial[Set[(SyntheticMembersInjector, String, PsiElement)]](() => Set.empty)
+
+  /**
+   * Asks `injector` one question about `element`, answering `default` if answering it asks the same question again.
+   * What the plugin computed between the two questions used that default and may have been cached.
+   */
+  private def asking[T](injector: SyntheticMembersInjector, question: String, element: PsiElement, default: T)(body: => T): T = {
+    val key = (injector, question, element)
+    val outer = beingAsked.get
+    if (outer.contains(key)) {
+      val listener = onReentered
+      if (listener != null) listener(injector, question, element)
+      default
+    } else {
+      beingAsked.set(outer + key)
+      try collecting(injector)(body)
+      finally beingAsked.set(outer)
+    }
+  }
+
   def typeRequested(element: PsiElement): Unit = {
     val listener = onTypeRequestedWhileCollecting
     if (listener != null) {
@@ -194,7 +223,18 @@ object SyntheticMembersInjector {
         throw new RuntimeException(s"Failed to parse method for class $source: '$template'")
       function.syntheticNavigationElement = context
       function.syntheticContainingClass = source
-      injector.sourceElement(source, function).foreach(function.syntheticNavigationElement = _)
+      injector.sourceElement(source, function).foreach { element =>
+        function.syntheticNavigationElement = element
+        // named arguments of the injected method are then uses of the written parameters of the same names
+        element match {
+          case owner: ScParameterOwner => function.originalParametersOwner = owner
+          case parameter: ScParameter  => parameter.owner match {
+            case owner: ScParameterOwner => function.originalParametersOwner = owner
+            case _                       =>
+          }
+          case _ =>
+        }
+      }
       builder += function
     } catch {
       case c: ControlFlowException => throw c
@@ -238,7 +278,7 @@ object SyntheticMembersInjector {
   private def promotedParameterNames(source: ScClass): Set[String] =
     cachedInUserData("promotedParameterNames", source, ModTracker.libraryAware(source)) {
       implicit val ctx: Project = source.getProject
-      implementations.flatMap(i => collecting(i)(i.promotedParameters(source))).toSet
+      implementations.flatMap(i => asking(i, "promotedParameters", source, Set.empty[String])(i.promotedParameters(source))).toSet
     }
 
   def withoutHiddenMembers(source: ScTemplateDefinition, members: Seq[ScMember]): Seq[ScMember] = source match {
@@ -252,7 +292,7 @@ object SyntheticMembersInjector {
   private def hiddenMemberNames(source: ScTypeDefinition): Set[String] =
     cachedInUserData("hiddenMemberNames", source, ModTracker.libraryAware(source)) {
       implicit val ctx: Project = source.getProject
-      implementations.flatMap(i => collecting(i)(i.hiddenMembers(source))).toSet
+      implementations.flatMap(i => asking(i, "hiddenMembers", source, Set.empty[String])(i.hiddenMembers(source))).toSet
     }
 
   private def declaredNames(member: ScMember): Seq[String] = member match {
@@ -264,7 +304,7 @@ object SyntheticMembersInjector {
   def rewrittenType(typeElement: ScTypeElement): Option[ScTypeElement] = {
     implicit val ctx: Project = typeElement.getProject
     implementations.iterator
-      .flatMap(_.rewriteType(typeElement))
+      .flatMap(i => asking(i, "rewriteType", typeElement, Option.empty[String])(i.rewriteType(typeElement)))
       .nextOption()
       .map(ScalaPsiElementFactory.createTypeElementFromText(_, typeElement.getContext, typeElement))
   }
@@ -272,7 +312,7 @@ object SyntheticMembersInjector {
   def rewrittenModifiers(owner: ScModifierListOwner, written: ScModifierList): Option[ScModifierList] = {
     implicit val ctx: Project = owner.getProject
     implementations.iterator
-      .flatMap(i => collecting(i)(i.rewriteModifiers(owner, written)))
+      .flatMap(i => asking(i, "rewriteModifiers", owner, Option.empty[String])(i.rewriteModifiers(owner, written)))
       .nextOption()
       .map(ScalaPsiElementFactory.createModifierListWithContext(_, owner))
   }
@@ -280,7 +320,7 @@ object SyntheticMembersInjector {
   def rewrittenConstructorParameters(source: ScClass, context: PsiElement): Option[ScParameters] = {
     implicit val ctx: Project = source.getProject
     implementations.iterator
-      .flatMap(i => collecting(i)(i.rewriteConstructorParameters(source)))
+      .flatMap(i => asking(i, "rewriteConstructorParameters", source, Option.empty[String])(i.rewriteConstructorParameters(source)))
       .nextOption()
       .map(ScalaPsiElementFactory.createClassParamClausesWithContext(_, context))
   }

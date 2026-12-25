@@ -55,7 +55,7 @@ class SyntheticMembersInjectorSignatureTest extends ScalaHighlightingTestBase {
 
   def testDroppedDefaults(): Unit = {
     register(new ConstructorParameters)
-    check("droppedDefaults", "@data class Foo(n: Int = 0, s: String) { def m = n }\nobject U { new Foo(1, \"\"); new Foo(s = \"\") }\n",
+    check("droppedDefaults", "@data class Foo(n: Int = 0, s: String) { def m = n; def sum: Int = n + 1; def u = n; val v: Int = u }\nobject U { new Foo(1, \"\"); new Foo(s = \"\") }\n",
       "Error((s = \"\"),Unspecified value parameters: n: Int)")
   }
 
@@ -63,16 +63,16 @@ class SyntheticMembersInjectorSignatureTest extends ScalaHighlightingTestBase {
   def testAddedParameter(): Unit = {
     register(new ConstructorParameters)
     check("addedParameter",
-      """@event class E(val a: Int) { def m = a }
+      """@event class E(val a: Int, n: Int = 1) { def m = a; def twice: Int = n * 2 }
         |class F extends E(1)
         |object U {
         |  val t = new Instant
-        |  new E(1); new E(1, t); new E(1, validTime = t); new E(a = 1, validTime = t)
-        |  new E(1, 2); new E(1, t, t)
+        |  new E(1); new E(1, 2, t); new E(1, validTime = t); new E(a = 1, validTime = t)
+        |  new E(1, 2, 3); new E(1, 2, t, t)
         |}
         |""".stripMargin,
-      "Error(2,Type mismatch, expected: Instant, actual: Int)",
-      "Error(, t,Too many arguments for constructor E(Int))")
+      "Error(3,Type mismatch, expected: Instant, actual: Int)",
+      "Error(, t,Too many arguments for constructor E(Int, Int))")
   }
 
   def testAddedParameterWithoutInjector(): Unit =

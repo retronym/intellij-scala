@@ -108,9 +108,30 @@ class SyntheticMembersInjectorLazinessTest extends ScalaHighlightingTestBase {
       "Error(Foo.z,Expression of type PropertyInfo[Foo, Any] doesn't conform to expected type PropertyInfo[Foo, PropertyInfo[Foo, PropertyInfo[Foo, Int]]])"
     )
   }
+
+  /**
+   * A question that looks syntactic can need the members of the class: whether a parameter has a default argument
+   * looks at the overridden method. The inner question is answered as if the injector did nothing, and is reported.
+   */
+  def testReentrantShapeQuestionIsCutAndReported(): Unit = {
+    val injector = new ReentrantHiddenMembers
+    register(injector)
+    val reported = mutable.Buffer.empty[String]
+    SyntheticMembersInjector.onReentered = (by, question, _) => if (by eq injector) reported.synchronized(reported += question)
+    try assertNoErrors("class C { def f(a: Int): Int = a }\nobject U { new C().f(1) }\n")
+    finally SyntheticMembersInjector.onReentered = null
+    org.junit.Assert.assertTrue(reported.toString, reported.contains("hiddenMembers"))
+  }
 }
 
 object SyntheticMembersInjectorLazinessTest {
+  class ReentrantHiddenMembers extends SyntheticMembersInjector {
+    override def hiddenMembers(source: ScTypeDefinition): Set[String] = {
+      source.functions.foreach(_.parameters.foreach(_.isDefaultParam))
+      Set.empty
+    }
+  }
+
   private def entityVals(companion: ScTypeDefinition): Seq[(ScClass, ScPatternDefinition)] =
     entityClass(companion).flatMap(c => c.members.collect { case v: ScPatternDefinition => (c, v) })
 

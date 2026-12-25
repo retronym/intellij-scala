@@ -44,28 +44,39 @@ trait ScPrimaryConstructor extends ScMember with ScMethodLike {
    */
   override def effectiveParameterClauses: Seq[ScParameterClause] =
     cachedInUserData("effectiveParameterClauses", this, BlockModificationTracker(this)) {
-      def emptyParameterList: ScParameterClause =
-        ScalaPsiElementFactory.createEmptyClassParamClauseWithContext(parameterList)
-
-      val clauses = containingClass match {
-        case c: ScClass =>
-          SyntheticMembersInjector.rewrittenConstructorParameters(c, parameterList).fold(parameterList.clauses)(_.clauses)
-        case _ => parameterList.clauses
+      val rewritten = containingClass match {
+        case c: ScClass => SyntheticMembersInjector.rewrittenConstructorParameters(c, parameterList).map(_.clauses)
+        case _          => None
       }
-
-      val clausesWithInitialEmpty = clauses match {
-        case Seq()                                   => Seq(emptyParameterList)
-        case Seq(clause) if clause.isImplicit => Seq(emptyParameterList, clause)
-        case clauses                                 => clauses
-      }
-
-      ScParameterOwner.insertSyntheticParameterClause(
-        parameterList,
-        clausesWithInitialEmpty,
-        containingClass.typeParameters,
-        isClassParameter = true
-      )
+      rewritten.fold(writtenEffectiveParameterClauses)(withSyntheticClauses)
     }
+
+  /**
+   * The parameter clauses as the body of the class sees them. They differ from [[effectiveParameterClauses]],
+   * which is what a caller of the constructor sees, when a [[SyntheticMembersInjector]] rewrites the constructor.
+   */
+  def writtenEffectiveParameterClauses: Seq[ScParameterClause] =
+    cachedInUserData("writtenEffectiveParameterClauses", this, BlockModificationTracker(this)) {
+      withSyntheticClauses(parameterList.clauses)
+    }
+
+  private def withSyntheticClauses(clauses: Seq[ScParameterClause]): Seq[ScParameterClause] = {
+    def emptyParameterList: ScParameterClause =
+      ScalaPsiElementFactory.createEmptyClassParamClauseWithContext(parameterList)
+
+    val clausesWithInitialEmpty = clauses match {
+      case Seq()                            => Seq(emptyParameterList)
+      case Seq(clause) if clause.isImplicit => Seq(emptyParameterList, clause)
+      case clauses                          => clauses
+    }
+
+    ScParameterOwner.insertSyntheticParameterClause(
+      parameterList,
+      clausesWithInitialEmpty,
+      containingClass.typeParameters,
+      isClassParameter = true
+    )
+  }
 
   def effectiveFirstParameterSection: Seq[ScClassParameter] = effectiveParameterClauses.head.unsafeClassParameters
 

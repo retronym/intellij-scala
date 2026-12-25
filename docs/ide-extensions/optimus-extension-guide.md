@@ -54,6 +54,7 @@ Behaviour worth knowing, all read from the implementation:
 - **Results are cached per class** and recomputed when the class or anything outside method bodies changes. An injector should hold no state of its own.
 - **Injected members are not indexed.** They are found by resolve, by member completion, by Java code looking at the class, and by implicit search in the lexical scope or in a companion. They are not found by Go to Symbol, by import quick-fixes, by extension-method completion or by search on a short name. Injected parents are not in the inheritor index.
 - **Injectors run during indexing.** See rule 5.
+- **Errors inside injected text are silent.** Unresolved names or type errors in the text of an injected member are not reported anywhere; the member just has a wrong or missing type.
 
 PR 22 on retronym/intellij-scala prototypes three additions that are not upstream: `promotedParameters` (a plain constructor parameter becomes a member, as in a case class), `hiddenMembers` (a written member is removed so that an injected one can replace it), and `rewriteType` (a written type is seen as another type). The last two cover the `@async val` and `NodeFunction` rows of the table in section 1.
 
@@ -88,7 +89,9 @@ val x = {
 }
 ```
 
-The example project uses this form for the entity plugin's descriptors and gets the same types as scalac, including for members whose inferred type goes through the companion twice. A shorter form that passes `(??? : Foo).x` as an argument gave the right types in the Scala plugin's own tests with stand-in types, but in the example project, on the released 2025.3 plugin with the Optimus-shaped types, it gave `PropertyInfo0[Foo, Nothing]`. The cause was not found, so use the lambda form and keep a test on it.
+The example project uses this form for the entity plugin's descriptors and gets the same types as scalac, including for members whose inferred type goes through the companion twice.
+
+Errors inside injected text are not shown anywhere: a body that does not typecheck silently gets a wrong type. Generated text `(???: Foo).x`, without a space before the colon, is one such case: `???:` is a single operator identifier, the body has an error, and the member is typed with `Nothing` in place of the inferred type. A test that checks the type of each kind of injected member against scalac is the only thing that catches this.
 
 The names of the companion's members are then known from syntax alone, and each type is worked out on first use, when the collection is complete. A real cycle between two members is reported on those members, as for any recursive definition without a type annotation.
 

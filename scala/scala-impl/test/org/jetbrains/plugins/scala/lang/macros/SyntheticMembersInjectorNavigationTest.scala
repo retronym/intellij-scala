@@ -59,6 +59,14 @@ class SyntheticMembersInjectorNavigationTest extends GoToDeclarationTestBase {
     org.junit.Assert.assertEquals(Seq("foo.nInfo", "foo.withN", "n"), usagesOfParameter(Uses))
   }
 
+  def testNamedArgumentOfInjectedMethodIsUsageOfParameter(): Unit = {
+    register(new Withers(linked = true))
+    org.junit.Assert.assertEquals(
+      Seq("foo.withN", "n"),
+      usagesOfParameter("@data class Foo(n: Int)\nobject U { val foo: Foo = null; foo.withN(n = 1) }\n")
+    )
+  }
+
   def testUsagesOfParameterWithoutLink(): Unit = {
     register(new Withers(linked = false))
     org.junit.Assert.assertEquals(Seq("n"), usagesOfParameter(Uses))
@@ -77,7 +85,7 @@ object SyntheticMembersInjectorNavigationTest {
       parameters(source).map(p => s"def with${p.name.capitalize}(${p.name}: ${p.typeElement.fold("Any")(_.getText)}): ${source.name} = ???")
 
     override def injectMembers(source: ScTypeDefinition): Seq[String] =
-      parameters(source).map(p => s"val ${p.name}Info: String = ???")
+      parameters(source).filter(_ => source.name != "NoVals").map(p => s"val ${p.name}Info: String = ???")
 
     override def sourceElement(source: ScTypeDefinition, injected: ScMember): Option[PsiElement] =
       if (!linked) None
