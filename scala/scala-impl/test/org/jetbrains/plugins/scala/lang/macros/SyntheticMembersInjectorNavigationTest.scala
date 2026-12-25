@@ -40,6 +40,29 @@ class SyntheticMembersInjectorNavigationTest extends GoToDeclarationTestBase {
     register(new Withers(linked = false))
     doTest(Prelude + s"@data class Foo(n: Int)\nobject U { (null: Foo).n${CARET}Info }\n", (is[ScClass], "Foo"))
   }
+
+  private def usagesOfParameter(code: String): Seq[String] = {
+    configureFromFileText(Prelude + code)
+    val parameter = com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(getFile, classOf[ScClassParameter]).iterator().next()
+    val references = com.intellij.psi.search.searches.ReferencesSearch.search(parameter).findAll()
+    import scala.jdk.CollectionConverters._
+    references.asScala.toSeq.map(_.getElement.getText).sorted
+  }
+
+  private val Uses =
+    """@data class Foo(n: Int) { def twice = n * 2 }
+      |object U { val foo: Foo = null; foo.withN(1); foo.nInfo; foo.twice }
+      |""".stripMargin
+
+  def testUsagesOfParameterIncludeInjectedMembers(): Unit = {
+    register(new Withers(linked = true))
+    org.junit.Assert.assertEquals(Seq("foo.nInfo", "foo.withN", "n"), usagesOfParameter(Uses))
+  }
+
+  def testUsagesOfParameterWithoutLink(): Unit = {
+    register(new Withers(linked = false))
+    org.junit.Assert.assertEquals(Seq("n"), usagesOfParameter(Uses))
+  }
 }
 
 object SyntheticMembersInjectorNavigationTest {
