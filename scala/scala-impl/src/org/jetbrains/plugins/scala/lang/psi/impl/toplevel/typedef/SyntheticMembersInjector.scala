@@ -18,6 +18,7 @@ import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScMem
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory
 
 import scala.collection.immutable.ArraySeq
+import scala.jdk.CollectionConverters._
 import scala.util.control.ControlThrowable
 
 class SyntheticMembersInjector {
@@ -152,6 +153,27 @@ object SyntheticMembersInjector {
   private def implementations(implicit p: Project): Seq[SyntheticMembersInjector] =
     EP_NAME.getExtensions.toSeq ++ DYN_EP.getExtensions
 
+  /**
+   * The injectors that override the method `name`. The questions about what was written are asked for every
+   * declaration, so an injector that does not answer one is not asked.
+   */
+  private final class Implementing(name: String) {
+    private val overrides = new ClassValue[java.lang.Boolean] {
+      override def computeValue(injector: Class[_]): java.lang.Boolean =
+        injector.getMethods.exists(m => m.getName == name && m.getDeclaringClass != classOf[SyntheticMembersInjector])
+    }
+
+    def apply()(implicit project: Project): Iterator[SyntheticMembersInjector] =
+      EP_NAME.getExtensionList.iterator().asScala.filter(i => overrides.get(i.getClass)) ++
+        DYN_EP.getExtensions.iterator.filter(i => overrides.get(i.getClass))
+  }
+
+  private val promoting             = new Implementing("promotedParameters")
+  private val hiding                = new Implementing("hiddenMembers")
+  private val rewritingTypes        = new Implementing("rewriteType")
+  private val rewritingModifiers    = new Implementing("rewriteModifiers")
+  private val rewritingConstructors = new Implementing("rewriteConstructorParameters")
+
   private val LOG: Logger = Logger.getInstance(getClass)
 
   /**
@@ -279,7 +301,7 @@ object SyntheticMembersInjector {
   private def promotedParameterNames(source: ScClass): Set[String] =
     cachedInUserData("promotedParameterNames", source, ModTracker.libraryAware(source)) {
       implicit val ctx: Project = source.getProject
-      implementations.flatMap(i => asking(i, "promotedParameters", source, Set.empty[String])(i.promotedParameters(source))).toSet
+      promoting().flatMap(i => asking(i, "promotedParameters", source, Set.empty[String])(i.promotedParameters(source))).toSet
     }
 
   def withoutHiddenMembers(source: ScTemplateDefinition, members: Seq[ScMember]): Seq[ScMember] = source match {
@@ -293,7 +315,7 @@ object SyntheticMembersInjector {
   private def hiddenMemberNames(source: ScTypeDefinition): Set[String] =
     cachedInUserData("hiddenMemberNames", source, ModTracker.libraryAware(source)) {
       implicit val ctx: Project = source.getProject
-      implementations.flatMap(i => asking(i, "hiddenMembers", source, Set.empty[String])(i.hiddenMembers(source))).toSet
+      hiding().flatMap(i => asking(i, "hiddenMembers", source, Set.empty[String])(i.hiddenMembers(source))).toSet
     }
 
   private def declaredNames(member: ScMember): Seq[String] = member match {
@@ -304,7 +326,7 @@ object SyntheticMembersInjector {
 
   def rewrittenType(typeElement: ScTypeElement): Option[ScTypeElement] = {
     implicit val ctx: Project = typeElement.getProject
-    implementations.iterator
+    rewritingTypes()
       .flatMap(i => asking(i, "rewriteType", typeElement, Option.empty[String])(i.rewriteType(typeElement)))
       .nextOption()
       .map(ScalaPsiElementFactory.createTypeElementFromText(_, typeElement.getContext, typeElement))
@@ -312,7 +334,7 @@ object SyntheticMembersInjector {
 
   def rewrittenModifiers(owner: ScModifierListOwner, written: ScModifierList): Option[ScModifierList] = {
     implicit val ctx: Project = owner.getProject
-    implementations.iterator
+    rewritingModifiers()
       .flatMap(i => asking(i, "rewriteModifiers", owner, Option.empty[String])(i.rewriteModifiers(owner, written)))
       .nextOption()
       .map(ScalaPsiElementFactory.createModifierListWithContext(_, owner))
@@ -320,7 +342,7 @@ object SyntheticMembersInjector {
 
   def rewrittenConstructorParameters(source: ScClass, context: PsiElement): Option[ScParameters] = {
     implicit val ctx: Project = source.getProject
-    implementations.iterator
+    rewritingConstructors()
       .flatMap(i => asking(i, "rewriteConstructorParameters", source, Option.empty[String])(i.rewriteConstructorParameters(source)))
       .nextOption()
       .map { text =>
