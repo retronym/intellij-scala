@@ -8,6 +8,7 @@ import org.jetbrains.plugins.scala.lang.psi.api.base.ScMethodLike
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params.ScTypeParam
 import org.jetbrains.plugins.scala.lang.psi.api.{ScalaPsiElement, ScalaRecursiveElementVisitor}
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory._
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector
 import org.jetbrains.plugins.scala.lang.psi.types._
 import org.jetbrains.plugins.scala.lang.psi.types.api.TypeParameterType
 import org.jetbrains.plugins.scala.lang.psi.types.result._
@@ -31,7 +32,10 @@ trait ScTypeElement extends ScalaPsiElement with Typeable {
       Failure(ScalaBundle.message("recursive.type.of.type.element")),
       BlockModificationTracker(this)
     ) {
-      innerType
+      SyntheticMembersInjector.rewrittenType(this) match {
+        case Some(rewritten) => rewritten.`type`()
+        case None            => innerType
+      }
     }
 
   def getTypeNoConstructor: TypeResult = getType

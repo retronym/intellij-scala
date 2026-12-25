@@ -8,10 +8,11 @@ import org.jetbrains.plugins.scala.caches.{ModTracker, cachedInUserData}
 import org.jetbrains.plugins.scala.components.libextensions.DynamicExtensionPoint
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
 import org.jetbrains.plugins.scala.lang.psi.api.base.types.ScTypeElement
-import org.jetbrains.plugins.scala.lang.psi.api.statements.ScFunction
+import org.jetbrains.plugins.scala.lang.psi.api.statements.{ScFunction, ScValueOrVariable}
+import org.jetbrains.plugins.scala.lang.psi.api.toplevel.ScNamedElement
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params.ScClassParameter
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.templates.ScTemplateBody
-import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScMember, ScObject, ScTypeDefinition}
+import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScMember, ScObject, ScTemplateDefinition, ScTypeDefinition}
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory
 
 import scala.collection.immutable.ArraySeq
@@ -73,6 +74,28 @@ class SyntheticMembersInjector {
     * @return names of the promoted parameters
     */
   def promotedParameters(source: ScClass): Set[String] = Set.empty
+
+  /**
+    * Names of the members written in `source` that the compiler removes or replaces. A replacement is added with
+    * [[injectFunctions]] or [[injectMembers]].
+    *
+    * As for [[promotedParameters]], the answer must come from the syntax of `source` alone.
+    *
+    * @param source class, trait or object
+    * @return names of the hidden members
+    */
+  def hiddenMembers(source: ScTypeDefinition): Set[String] = Set.empty
+
+  /**
+    * The type the compiler sees in place of a written type, as source text that is resolved where `typeElement` stands.
+    *
+    * This is asked for every written type, so it should decide from the syntax of `typeElement` and return quickly.
+    * The returned text is asked about in turn and must not be rewritten again.
+    *
+    * @param typeElement type as written
+    * @return text of the replacement type, or `None` to keep the written type
+    */
+  def rewriteType(typeElement: ScTypeElement): Option[String] = None
 }
 
 object SyntheticMembersInjector {
@@ -156,6 +179,34 @@ object SyntheticMembersInjector {
       implicit val ctx: Project = source.getProject
       implementations.flatMap(_.promotedParameters(source)).toSet
     }
+
+  def withoutHiddenMembers(source: ScTemplateDefinition, members: Seq[ScMember]): Seq[ScMember] = source match {
+    case td: ScTypeDefinition =>
+      val hidden = hiddenMemberNames(td)
+      if (hidden.isEmpty) members
+      else members.filterNot(declaredNames(_).exists(hidden))
+    case _ => members
+  }
+
+  private def hiddenMemberNames(source: ScTypeDefinition): Set[String] =
+    cachedInUserData("hiddenMemberNames", source, ModTracker.libraryAware(source)) {
+      implicit val ctx: Project = source.getProject
+      implementations.flatMap(_.hiddenMembers(source)).toSet
+    }
+
+  private def declaredNames(member: ScMember): Seq[String] = member match {
+    case v: ScValueOrVariable => v.declaredNames
+    case n: ScNamedElement    => Seq(n.name)
+    case _                    => Seq.empty
+  }
+
+  def rewrittenType(typeElement: ScTypeElement): Option[ScTypeElement] = {
+    implicit val ctx: Project = typeElement.getProject
+    implementations.iterator
+      .flatMap(_.rewriteType(typeElement))
+      .nextOption()
+      .map(ScalaPsiElementFactory.createTypeElementFromText(_, typeElement.getContext, typeElement))
+  }
 
   def needsCompanion(source: ScTypeDefinition): Boolean = {
     if (!source.isValid && DumbService.getInstance(source.getProject).isDumb) return false
