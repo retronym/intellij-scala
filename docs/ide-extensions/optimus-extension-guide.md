@@ -115,6 +115,8 @@ Prefer one parent that carries many members over many injected members, when the
 
 **Implicit conversions between function types and `NodeFunctionN`.** `DoNotUseIJNodeFunctionConversions` stands in for the plugin's rewrite of `A => B @node`. The IDE then believes a parameter has a function type and that every call site converts. Type hints and quick documentation show the wrong type, and each mismatch costs an implicit search. `rewriteType` in PR 22 gives the parameter its real type.
 
+**A second constructor for `@event`.** `injectFunctions` accepts the text of a constructor, so `def this(<written parameters>, validTime: Instant)` can be added beside the written one, and calls that pass `validTime` resolve. The IDE then has two constructors where scalac has one.
+
 **Nothing for `@async val`.** The current hook cannot remove the written `val`, so `x` remains a stable value in the IDE and `x$queued` can be added beside it but `x` cannot become a method.
 
 ## 5. Delivery and compatibility
@@ -163,7 +165,22 @@ What to assert, in order of value:
 4. **No type requests while collecting**, with the listener from rule 2.
 5. **The same sources through scalac with the entity plugin enabled**, so that "scalac accepts this" is checked and not assumed. This is the part that needs the product's build.
 
-A separate example project is being built alongside this guide to show a test kit in which a case is one source file with expectations written inline, run through both the IDE and scalac. This section will point to it when it exists.
+An example project, `scala-plugin-injector-demo`, has a test kit built for this. A case is one Scala file with the expectations written as comments, and the same file is given to the IDE and to scalac with the entity plugin, so nobody maintains a transcript of what the IDE prints:
+
+```scala
+@stored @entity class Animal(@key val name: String, @indexed val city: String, val legs: Int, weight: Double)
+
+object Use {
+  val animal = /*<*/Animal.get("rex")/*>: Animal*/
+  val found = /*<*/Animal.city.find("London")/*>: Iterable[Animal]*/
+  val wrongKey = Animal.get(1) // error
+  /*<*/Animal/*>. get, getOption, makeKey, name, city, legs, apply*/
+}
+```
+
+A line without a marker must be free of errors on both sides. A known disagreement is written down with its own marker (`// ide-only-error: reason`) and the test fails when the disagreement goes away. Adding a case is adding a file. The kit is about 400 lines, depends only on the released Scala plugin and the platform's test framework, and can be copied.
+
+In that project the entity plugin is built from the open-source checkout and run against hand-written stand-ins for the platform types, stopping after typer. Inside the real build the stand-ins are unnecessary: the cases can compile against the real platform. The project's README has a table of 25 things the entity plugin does, each marked as expressible with the released hook, expressible by a workaround, or not expressible, with the case that shows it.
 
 The artifacts a test run needs are the IDE distribution, the Scala plugin, and the platform test framework (`com.jetbrains.intellij.platform:test-framework` in JetBrains' IntelliJ repository). They are ordinary Maven artifacts and can be mirrored. Running them from a build tool other than Gradle or sbt is not documented by JetBrains; the forked test JVM needs the IDE's jars on its classpath, a set of `--add-opens` options, and system properties naming a sandbox directory.
 
