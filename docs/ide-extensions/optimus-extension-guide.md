@@ -8,7 +8,7 @@ It is written from the open-source compiler plugin in optimus-cirrus and the Sca
 
 The Scala plugin does not run scalac or its plugins while you type. It has its own model of declarations (PSI, backed by stubs for files that are not open) and its own resolver and typechecker over that model. An extension's job is to describe the declarations as the typechecker in scalac sees them.
 
-Only changes made **before or during typer** matter. What the entity plugin does after typer cannot be referenced from user source, so the IDE never needs to hear about it.
+Only changes made **before or during typer** matter. What the entity plugin does after typer cannot be referenced from user source, so resolution, typing and highlighting never need to hear about it. The debugger does: it maps source lines to the classes and methods that were generated, and decides which frames, fields and classes to hide. That is a separate job from the injector, covered in section 8.
 
 | Tell the IDE | Example | Where in the entity plugin |
 |---|---|---|
@@ -218,7 +218,7 @@ The artifacts a test run needs are the IDE distribution, the Scala plugin, and t
 
 The injector is one of several places an extension for this code base can take part. `timeline-2025-26.md` goes through them by release; the ones that look most valuable:
 
-- **Debugger.** The platform's `asyncStackTraceProvider` extension point can show the logical callers of a node in place of scheduler frames, and the stepping-filter, renderer and synthetic-member extension points can hide generated state-machine code. The Scala plugin has no support of its own for node-style state machines.
+- **Debugger.** The platform's `asyncStackTraceProvider` extension point can show the logical callers of a node in place of scheduler frames, and the stepping-filter, renderer and synthetic-member extension points can hide generated state-machine code. The Scala plugin's debugger knows a little about scala-async: it treats classes whose name contains `$stateMachine$` as synthetic. It has no knowledge of what the entity plugin generates after typer for `@node` and `@async` members, so breakpoints, stepping and the variables view in such members depend on how closely that code follows the shapes the debugger already expects. The platform's `debugger.positionManagerFactory` extension point is where an extension supplies its own mapping from source positions to generated classes. Which of these the Optimus extension already implements is not known here.
 - **Expression evaluation in the debugger.** `evaluatorCompileHelper` lets a plugin compile the evaluated expression itself, with the real classpath and the entity plugin.
 - **Agents.** From 2025.2 a plugin can register tools with the IDE's MCP server, and the server's built-in tools already expose file problems, builds, run configurations and the debugger. Correct highlighting of Optimus code therefore matters to agents as much as to people.
 - **Freeze evidence.** From 2026.1 the `errorReportSink` extension point hands a plugin the freezes attributed to it, with thread dumps, which can be sent to an internal service.
