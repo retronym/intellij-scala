@@ -82,8 +82,13 @@ An injector that asks for each result type while collecting gives `Foo.z` the ty
 The IDE has the same laziness available: a definition without a type annotation is typed from its body when something uses it, not when it is injected. So leave the type out and let the body say it:
 
 ```scala
-val x = { def info[R](r: R): _root_.optimus.platform.PropertyInfo[Foo, R] = ???; info((??? : Foo).x) }
+val x = {
+  def info[R](member: Foo => R): _root_.optimus.graph.PropertyInfo0[Foo, R] = ???
+  info((entity: Foo) => entity.x)
+}
 ```
+
+The example project uses this form for the entity plugin's descriptors and gets the same types as scalac, including for members whose inferred type goes through the companion twice. A shorter form that passes `(??? : Foo).x` as an argument gave the right types in the Scala plugin's own tests with stand-in types, but in the example project, on the released 2025.3 plugin with the Optimus-shaped types, it gave `PropertyInfo0[Foo, Nothing]`. The cause was not found, so use the lambda form and keep a test on it.
 
 The names of the companion's members are then known from syntax alone, and each type is worked out on first use, when the collection is complete. A real cycle between two members is reported on those members, as for any recursive definition without a type annotation.
 
