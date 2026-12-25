@@ -218,8 +218,68 @@ The artifacts a test run needs are the IDE distribution, the Scala plugin, and t
 
 The injector is one of several places an extension for this code base can take part. `timeline-2025-26.md` goes through them by release; the ones that look most valuable:
 
-- **Debugger.** The platform's `asyncStackTraceProvider` extension point can show the logical callers of a node in place of scheduler frames, and the stepping-filter, renderer and synthetic-member extension points can hide generated state-machine code. The Scala plugin's debugger knows a little about scala-async: it treats classes whose name contains `$stateMachine$` as synthetic. It has no knowledge of what the entity plugin generates after typer for `@node` and `@async` members, so breakpoints, stepping and the variables view in such members depend on how closely that code follows the shapes the debugger already expects. The platform's `debugger.positionManagerFactory` extension point is where an extension supplies its own mapping from source positions to generated classes. Which of these the Optimus extension already implements is not known here.
+- **Debugger.** Section 9 maps what the entity plugin emits after typer onto what the Scala plugin's debugger assumes, and names the extension point for each gap.
 - **Expression evaluation in the debugger.** `evaluatorCompileHelper` lets a plugin compile the evaluated expression itself, with the real classpath and the entity plugin.
 - **Agents.** From 2025.2 a plugin can register tools with the IDE's MCP server, and the server's built-in tools already expose file problems, builds, run configurations and the debugger. Correct highlighting of Optimus code therefore matters to agents as much as to people.
 - **Freeze evidence.** From 2026.1 the `errorReportSink` extension point hands a plugin the freezes attributed to it, with thread dumps, which can be sent to an internal service.
 - **Build import.** The stock BSP client imports everything in one pass and reimports fully on any change. Gradle and Bazel have a two-phase import that makes the project usable after a fast first phase; there is no generic API for it yet.
+
+## 9. The debugger and code generated after typer
+
+This section is from reading two sources side by side: the entity plugin and runtime in optimus-cirrus at its commit of 24 December 2025, and the debugger in this branch of the Scala plugin. Nothing was compiled or run under a debugger. "Read" below means the behaviour is in the cited source; "predicted" means it follows from the two readings and should be checked with `javap -l -p` on a compiled entity and a debug session. What the closed Optimus extension already handles is not known here; the runtime has hooks for it (`GraphDebuggerExtensionsServer`, `NodeStacks`, the `debugger` project of shared JSON types), so some of the gaps below are probably already closed there.
+
+### What is in the VM
+
+There are two modes, selected by the plugin option `-P:entity:loom:` and by `@loom` / `@loomOff` on a class.
+
+**Classic.** For `@node def foo(a: A): B = body` on `Owner` (the same shape, with other base classes, for `@async def` and for `@node` outside entities):
+
+| In the VM | Holds |
+|---|---|
+| `Owner.foo` | a stub: `foo$newNode(a).lookupAndGet` |
+| `Owner.foo$queued`, `Owner.foo$newNode` | flagged synthetic; `foo$newNode` creates the node |
+| class `Owner$$foo$node$N` | one per node method; parameters are fields of the same name |
+| its `func()` | the body, when it calls no other node |
+| its `childNode()` | the body, when it ends in exactly one node call |
+| its `funcFSM(...)` | otherwise; creates a nested `stateMachine$async` class |
+| `apply` of that nested class | the body as a state switch; the first segment runs from the constructor of `NodeStateMachine`, later ones from `NodeStateMachine.run` |
+
+The body's trees are moved, not copied, so its line numbers are the source's. Locals that live across a node call are fields of the state machine class under their source name, or `x$N` when a name repeats. Node calls are started early and awaited later, so one source line can have two locations that are not in source order. A lambda passed where a node function is expected gets a class named from the function and its line and column, `$apply_22_33$node$N`, with the same three methods. A node whose body is a constant or stable reference has no class; the body is in `foo$newNode`.
+
+A `val x` on an entity is stored in a field `x$impl`, with `def x` reading it. A `val` in a trait is stored as `x$backing`. A stored entity-typed `val` that is loaded lazily keeps in `x$impl` either the value or an unresolved reference, typed `AnyRef`. `@event` constructors have an extra last parameter `validTime`.
+
+**Loom.** The classfile on disk keeps the body in `foo`; `foo$queued` and `foo$newNode` return null. A Java agent rewrites the class at load: the body is then in a private `foo$_`, the other three are stubs, and node classes are hidden classes named `Owner_foo-<id>`. The classfile and the running class differ, and the agent re-emits line numbers when it reorders node calls.
+
+### What the Scala debugger does with it
+
+| Action | Assumption (read) | Classic mode (predicted) |
+|---|---|---|
+| Line breakpoint in a node body | Classes for a position are the enclosing class by name, plus loaded classes whose name up to the first `$` equals it (`ScalaPositionManager.getNestedClasses`), plus classes prepared later under `Owner$*`. Locations in methods flagged synthetic are dropped. | Found for a top-level `class` or `trait`, since `Owner$$foo$node$1` has the prefix. For an `object` or a nested class the already-loaded scan compares against `Owner$` or `Outer$Inner` and misses; a breakpoint set before the class loads still works. Lost entirely if `func` / `funcFSM` / `apply` carry the synthetic flag, which was not checked. |
+| Frame to source | File from the class name up to the first `$`; element from the line; the method name only picks among lambdas on a line. | Works: an unknown method name falls back to the first element on the line. |
+| Lambda breakpoint ("stop in this lambda") | The method must be `$anonfun$…N` or `apply` in an `AbstractFunction`. | Does not hit for a node lambda, whose body is in `func`. |
+| Step into `foo(...)` | Stops in any method that has line numbers, is not flagged synthetic, and whose name matches a `def` of the class. | Stops in the stub `foo`, then in scheduler code, not in the body. `foo$newNode` and `foo$queued` are skipped. The body is reached only when the scheduler runs the node, possibly on another thread. |
+| Step over a node call inside a body | Next line in the same frame. | In `funcFSM` bodies the frame returns at each wait, so the step leaves the method. |
+| Smart step into | Target JVM method name contains the source name and has the PSI signature. | Selects the stub `foo`. |
+| Locals in the variables view | JDI locals of the frame, then callers with the same source name, up to twenty frames. | Locals kept as state machine fields are not shown as locals; they appear as fields of `this`. A same-named local in a caller frame can be shown instead. |
+| `this` and members in evaluation | `this` of the frame is the PSI class; a `val` is read by calling method `x`. | `this` is the node or state machine class, so members of `Owner` are not found. The entity is behind the node's `entity` method. Evaluating `x` calls the accessor, which for a `@node val` runs graph code. |
+| Field names in the variables view | `ScalaFieldNameAdjuster` strips a `$impl` suffix. | `x$impl` is shown as `x`. A lazily loaded `x$impl` shows the raw reference. |
+| Stack | No async stacks; frames of methods flagged synthetic are marked as such. | Scheduler frames between a node and its caller; the logical caller is not on the JVM stack. The agent can flag `optimus.graph` scheduler methods synthetic to hide them. |
+
+The Scala plugin's whole knowledge of async state machines is name checks: a class name containing `$stateMachine$` or `$macro` is exempt from one rule in `ScalaSyntheticProvider` and gets no extra variables, and expressions inside a macro call literally named `async` look for locals as `x$macro` fields. The entity plugin names its class `stateMachine$async` on purpose to match the first. Neither check does anything for `Owner$$foo$node$N`, `func` or `funcFSM`.
+
+In Loom mode the body stays in a method of `Owner` named `foo$_`, so class lookup, `this`, locals and stepping over node calls should behave as for ordinary code, and the stepping filter accepts the name because it contains `foo$`. Whether the hidden node classes and the re-emitted line tables cause trouble was not examined.
+
+### Where an extension can supply the missing knowledge
+
+All of the debugger's extension points are the platform's, so a second plugin can implement them. How a second implementation combines with the Scala plugin's matters:
+
+| Gap | Extension point | Combination rule |
+|---|---|---|
+| Classes for a breakpoint under `object` or nested owners; lambda bodies in `func` | `debugger.positionManagerFactory` | The first manager that answers wins and results are not merged, so the extension's manager must return the complete class list, including what the Scala manager would. Creating a second `ScalaPositionManager` for the process replaces the registered one. |
+| Stops in stubs and scheduler code | `debugger.extraSteppingFilter`, `debugger.syntheticProvider` | Can only add skips. Cannot restore breakpoints in methods flagged synthetic: the Scala plugin asks only its own provider when dropping locations. |
+| Stepping from a call into the body of the node it starts; stepping over a wait | `debugger.jvmSteppingCommandProvider` | Not implemented by the Scala plugin. |
+| Logical callers of a node | `debugger.asyncStackTraceProvider` | Not implemented by the Scala plugin. The runtime's `NodeStacks` already produces the stitched stack. |
+| State machine fields as locals; the entity as `this` | `debugger.frameExtraVarsProvider`, `debugger.nodeRenderer`, `debugger.nodeNameAdjuster` | Additive. |
+| Evaluating expressions in a node frame | none for name mapping | The Scala plugin's only debugger extension point of its own is `evaluatorCompileHelper`, which is internal and compiles the fragment; there is none for how `this`, fields or classes are found. |
+
+The last row and the first are where a change in the Scala plugin would help most: an extension point that lets a plugin say "for this PSI method the body is in these classes and methods, and `this` is reached this way", consulted by `ScalaPositionManager`, the stepping filter and the evaluator. That is the debugger's counterpart of the injector hook, and nothing on this branch prototypes it.
