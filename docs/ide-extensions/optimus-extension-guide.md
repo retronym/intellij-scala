@@ -69,6 +69,8 @@ PR 22 on retronym/intellij-scala prototypes additions that are not upstream:
 
 Two test-time listeners come with them: one reports an injector that asks for a type while collecting (rule 2), the other an injector whose answer to a question about a class needs the answer to the same question (rule 3).
 
+A third aid, `InjectedTextProblems.in(source)`, returns the errors in the text injected into a class, each with the injector it came from. The editor never shows these errors, because the text is in no file: the member just has a wrong or missing type. Call it in a test for every class of every case.
+
 ## 3. Rules for an injector
 
 ### Rule 1: decide from syntax
