@@ -3,6 +3,7 @@ package org.jetbrains.plugins.scala.lang.macros
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.psi.PsiElement
 import org.jetbrains.plugins.scala.lang.navigation.GoToDeclarationTestBase
+import org.jetbrains.plugins.scala.lang.psi.api.base.ScPrimaryConstructor
 import org.jetbrains.plugins.scala.lang.psi.api.statements.ScValueOrVariable
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params.ScClassParameter
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.ScNamedElement
@@ -29,6 +30,16 @@ class SyntheticMembersInjectorNavigationTest extends GoToDeclarationTestBase {
   def testFunctionWithoutLink(): Unit = {
     register(new Withers(linked = false))
     doTest(Prelude + s"@data class Foo(n: Int)\nobject U { (null: Foo).with${CARET}N(1) }\n", (is[ScClass], "Foo"))
+  }
+
+  def testApplySugarToConstructor(): Unit = {
+    register(new Factory)
+    doTest(Prelude + s"@data class Foo(n: Int)\nobject Foo\nobject U { Fo${CARET}o(1) }\n", (is[ScPrimaryConstructor], "Foo"))
+  }
+
+  def testNamedArgumentOfApplyToParameter(): Unit = {
+    register(new Factory)
+    doTest(Prelude + s"@data class Foo(n: Int)\nobject Foo\nobject U { Foo(${CARET}n = 1) }\n", (is[ScClassParameter], "n"))
   }
 
   def testValToParameter(): Unit = {
@@ -97,5 +108,22 @@ object SyntheticMembersInjectorNavigationTest {
         }
         parameters(source).find(p => name.contains(p.name))
       }
+  }
+
+  /** `apply` on the companion of a `@data` class, standing for the primary constructor. */
+  class Factory extends SyntheticMembersInjector {
+    private def dataClass(source: ScTypeDefinition): Option[ScClass] = source match {
+      case o: org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.ScObject =>
+        org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil.getCompanionModule(o).collect {
+          case c: ScClass if c.annotations.exists(_.typeElement.getText == "data") => c
+        }
+      case _ => None
+    }
+
+    override def injectFunctions(source: ScTypeDefinition): Seq[String] =
+      dataClass(source).toSeq.map(c => s"def apply(${c.constructor.get.parameterList.clauses.flatMap(_.parameters).map(_.getText).mkString(", ")}): ${c.name} = ???")
+
+    override def sourceElement(source: ScTypeDefinition, injected: ScMember): Option[PsiElement] =
+      dataClass(source).flatMap(_.constructor)
   }
 }
