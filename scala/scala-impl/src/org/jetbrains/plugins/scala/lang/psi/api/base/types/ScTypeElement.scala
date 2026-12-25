@@ -25,7 +25,12 @@ trait ScTypeElement extends ScalaPsiElement with Typeable {
 
   def isSingleton: Boolean = false
 
-  private[types] def getType: TypeResult =
+  private[types] def getType: TypeResult = {
+    SyntheticMembersInjector.typeRequested(this)
+    getType0
+  }
+
+  private def getType0: TypeResult =
     cachedWithRecursionGuard(
       "ScTypeElement.getType",
       this,

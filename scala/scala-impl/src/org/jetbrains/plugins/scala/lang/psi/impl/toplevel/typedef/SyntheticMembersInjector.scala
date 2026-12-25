@@ -114,6 +114,30 @@ object SyntheticMembersInjector {
 
   private val LOG: Logger = Logger.getInstance(getClass)
 
+  /**
+    * Called when an injector asks for the type of `element` while the members, parents or companion of a class are
+    * being collected. That is where cycles start: the type may depend on the members being collected.
+    * Unset in production; a test sets it to find such injectors.
+    */
+  @volatile var onTypeRequestedWhileCollecting: (SyntheticMembersInjector, PsiElement) => Unit = _
+
+  private val collectingFor = new ThreadLocal[SyntheticMembersInjector]
+
+  private def collecting[T](injector: SyntheticMembersInjector)(body: => T): T = {
+    val outer = collectingFor.get
+    collectingFor.set(injector)
+    try body
+    finally collectingFor.set(outer)
+  }
+
+  def typeRequested(element: PsiElement): Unit = {
+    val listener = onTypeRequestedWhileCollecting
+    if (listener != null) {
+      val injector = collectingFor.get
+      if (injector != null) listener(injector, element)
+    }
+  }
+
 
   def inject(source: ScTypeDefinition): Seq[ScFunction] = {
     if (!source.isValid) return Seq.empty
@@ -123,7 +147,7 @@ object SyntheticMembersInjector {
 
     for {
       injector <- implementations
-      template <- injector.injectFunctions(source)
+      template <- collecting(injector)(injector.injectFunctions(source))
     } try {
       val context = source match {
         case o: ScObject if o.isSyntheticObject => ScalaPsiUtil.getCompanionModule(o).getOrElse(source)
@@ -150,7 +174,7 @@ object SyntheticMembersInjector {
     implicit val ctx: Project = source.getProject
     for {
       injector <- implementations
-      template <- injector.injectInners(source)
+      template <- collecting(injector)(injector.injectInners(source))
     } try {
       val contextClass = source match {
         case o: ScObject if o.isSyntheticObject => ScalaPsiUtil.getCompanionModule(o).getOrElse(source)
@@ -177,7 +201,7 @@ object SyntheticMembersInjector {
   private def promotedParameterNames(source: ScClass): Set[String] =
     cachedInUserData("promotedParameterNames", source, ModTracker.libraryAware(source)) {
       implicit val ctx: Project = source.getProject
-      implementations.flatMap(_.promotedParameters(source)).toSet
+      implementations.flatMap(i => collecting(i)(i.promotedParameters(source))).toSet
     }
 
   def withoutHiddenMembers(source: ScTemplateDefinition, members: Seq[ScMember]): Seq[ScMember] = source match {
@@ -191,7 +215,7 @@ object SyntheticMembersInjector {
   private def hiddenMemberNames(source: ScTypeDefinition): Set[String] =
     cachedInUserData("hiddenMemberNames", source, ModTracker.libraryAware(source)) {
       implicit val ctx: Project = source.getProject
-      implementations.flatMap(_.hiddenMembers(source)).toSet
+      implementations.flatMap(i => collecting(i)(i.hiddenMembers(source))).toSet
     }
 
   private def declaredNames(member: ScMember): Seq[String] = member match {
@@ -212,7 +236,7 @@ object SyntheticMembersInjector {
     if (!source.isValid && DumbService.getInstance(source.getProject).isDumb) return false
 
     implicit val ctx: Project = source.getProject
-    (EP_NAME.getExtensions ++ DYN_EP.getExtensions).exists(_.needsCompanionObject(source))
+    implementations.exists(i => collecting(i)(i.needsCompanionObject(source)))
   }
 
   def injectSupers(source: ScTypeDefinition): Seq[ScTypeElement] = {
@@ -222,7 +246,7 @@ object SyntheticMembersInjector {
     implicit val ctx: Project = source.getProject
     for {
       injector <- implementations
-      supers <- injector.injectSupers(source)
+      supers <- collecting(injector)(injector.injectSupers(source))
     } try {
       val context = source match {
         case o: ScObject if o.isSyntheticObject => ScalaPsiUtil.getCompanionModule(o).getOrElse(source)
@@ -244,7 +268,7 @@ object SyntheticMembersInjector {
     implicit val ctx: Project = source.getProject
     for {
       injector <- implementations
-      template <- injector.injectMembers(source)
+      template <- collecting(injector)(injector.injectMembers(source))
     } try {
       val context = source match {
         //        case o: ScObject if o.isSyntheticObject => ScalaPsiUtil.getCompanionModule(o).getOrElse(source)
