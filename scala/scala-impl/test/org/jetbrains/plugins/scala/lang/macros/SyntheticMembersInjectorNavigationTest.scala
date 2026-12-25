@@ -78,6 +78,21 @@ class SyntheticMembersInjectorNavigationTest extends GoToDeclarationTestBase {
     )
   }
 
+  def testNamedArgumentOfRewrittenConstructorIsUsageOfParameter(): Unit = {
+    register(new SameConstructor)
+    org.junit.Assert.assertEquals(
+      Seq("n", "n"),
+      usagesOfParameter("@data class Foo(n: Int) { def m = n }\nobject U { new Foo(n = 1) }\n")
+    )
+  }
+
+  def testRenameKeepsDerivedNames(): Unit = {
+    register(new Withers(linked = true))
+    configureFromFileText(Prelude + s"@data class Foo(${CARET}n: Int) { def m = n }\nobject U { val foo: Foo = null; foo.withN(1); foo.withN(n = 2); foo.nInfo }\n")
+    getFixture.renameElementAtCaret("count")
+    org.junit.Assert.assertEquals(Prelude + "@data class Foo(count: Int) { def m = count }\nobject U { val foo: Foo = null; foo.withN(1); foo.withN(count = 2); foo.nInfo }", getFile.getText)
+  }
+
   def testUsagesOfParameterWithoutLink(): Unit = {
     register(new Withers(linked = false))
     org.junit.Assert.assertEquals(Seq("n"), usagesOfParameter(Uses))
@@ -125,5 +140,10 @@ object SyntheticMembersInjectorNavigationTest {
 
     override def sourceElement(source: ScTypeDefinition, injected: ScMember): Option[PsiElement] =
       dataClass(source).flatMap(_.constructor)
+  }
+
+  class SameConstructor extends SyntheticMembersInjector {
+    override def rewriteConstructorParameters(source: ScClass): Option[String] =
+      if (source.annotations.exists(_.typeElement.getText == "data")) source.constructor.map(_.parameterList.getText) else None
   }
 }

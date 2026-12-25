@@ -3,6 +3,7 @@ package org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef
 import com.intellij.openapi.diagnostic.{ControlFlowException, Logger}
 import com.intellij.openapi.extensions.ExtensionPointName
 import com.intellij.openapi.project.{DumbService, Project}
+import com.intellij.openapi.util.Key
 import com.intellij.psi.PsiElement
 import org.jetbrains.plugins.scala.caches.{ModTracker, cachedInUserData}
 import org.jetbrains.plugins.scala.components.libextensions.DynamicExtensionPoint
@@ -322,8 +323,19 @@ object SyntheticMembersInjector {
     implementations.iterator
       .flatMap(i => asking(i, "rewriteConstructorParameters", source, Option.empty[String])(i.rewriteConstructorParameters(source)))
       .nextOption()
-      .map(ScalaPsiElementFactory.createClassParamClausesWithContext(_, context))
+      .map { text =>
+        val rewritten = ScalaPsiElementFactory.createClassParamClausesWithContext(text, context)
+        val written = source.constructor.toSeq.flatMap(_.parameterList.params)
+        // a named argument for a rewritten parameter is a use of the written parameter of the same name
+        rewritten.params.foreach(p => written.find(_.name == p.name).foreach(p.putUserData(writtenParameterKey, _)))
+        rewritten
+      }
   }
+
+  private val writtenParameterKey = Key.create[ScParameter]("SyntheticMembersInjector.writtenParameter")
+
+  /** The written parameter that a parameter of a rewritten constructor stands for. */
+  def writtenParameter(parameter: ScParameter): Option[ScParameter] = Option(parameter.getUserData(writtenParameterKey))
 
   def needsCompanion(source: ScTypeDefinition): Boolean = {
     if (!source.isValid && DumbService.getInstance(source.getProject).isDumb) return false

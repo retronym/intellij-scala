@@ -3,7 +3,7 @@ package org.jetbrains.plugins.scala.findUsages.injected
 import com.intellij.psi.search.searches.ReferencesSearch
 import com.intellij.psi.search.{PsiSearchHelper, TextOccurenceProcessor, UsageSearchContext}
 import com.intellij.psi.util.PsiTreeUtil
-import com.intellij.psi.{PsiElement, PsiReference}
+import com.intellij.psi.{PsiElement, PsiReference, PsiReferenceBase}
 import com.intellij.util.{Processor, QueryExecutor}
 import org.jetbrains.plugins.scala.extensions.inReadAction
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
@@ -30,12 +30,14 @@ class InjectedMembersSearcher extends QueryExecutor[PsiReference, ReferencesSear
     }
     if (names.isEmpty) return true
 
+    val searchedName = inReadAction(element.asInstanceOf[ScNamedElement].name)
+
     val scope = inReadAction(parameters.getEffectiveSearchScope)
     val processor = new TextOccurenceProcessor {
       override def execute(occurrence: PsiElement, offsetInElement: Int): Boolean = inReadAction {
         occurrence match {
           case reference: ScReference if injectedMember(reference.resolve()).exists(_.syntheticNavigationElement == element) =>
-            consumer.process(reference)
+            consumer.process(if (reference.refName == searchedName) reference else new KeepsItsName(reference))
           case _ => true
         }
       }
@@ -46,6 +48,17 @@ class InjectedMembersSearcher extends QueryExecutor[PsiReference, ReferencesSear
 }
 
 object InjectedMembersSearcher {
+  /**
+   * A use of an injected member whose name is derived from the written element, such as `withN` for `n`.
+   * Renaming the written element leaves it as it is.
+   */
+  private final class KeepsItsName(reference: ScReference)
+    extends PsiReferenceBase[PsiElement](reference, reference.getRangeInElement, false) {
+    override def resolve(): PsiElement = reference.resolve()
+    override def handleElementRename(newElementName: String): PsiElement = reference
+    override def bindToElement(element: PsiElement): PsiElement = reference
+  }
+
   private def namesOfMembersInjectedFor(element: ScNamedElement): Set[String] = {
     val owner = Option(PsiTreeUtil.getContextOfType(element, true, classOf[ScTypeDefinition]))
     val owners = owner.toSeq ++ owner.flatMap(o => ScalaPsiUtil.getCompanionModule(o).orElse(o.fakeCompanionModule))

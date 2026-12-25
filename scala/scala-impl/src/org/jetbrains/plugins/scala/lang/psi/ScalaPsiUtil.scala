@@ -48,7 +48,7 @@ import org.jetbrains.plugins.scala.lang.psi.api.{ScControlFlowOwner, ScPackageLi
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory._
 import org.jetbrains.plugins.scala.lang.psi.impl.expr.ApplyOrUpdateInvocation
 import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.synthetic.ScSyntheticClass
-import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.TypeDefinitionMembers
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.{SyntheticMembersInjector, TypeDefinitionMembers}
 import org.jetbrains.plugins.scala.lang.psi.impl.{ScPackageImpl, ScalaPsiElementFactory}
 import org.jetbrains.plugins.scala.lang.psi.light.PsiClassWrapper
 import org.jetbrains.plugins.scala.lang.psi.types.Compatibility.Expression
@@ -1140,7 +1140,8 @@ object ScalaPsiUtil {
       case f: ScFunction if f.isSynthetic => Some(f)
       case _ => None
     }
-    parentSyntheticFunction.flatMap(parameterForSyntheticParameter(param, _, includingCaseClassCopyMethod))
+    SyntheticMembersInjector.writtenParameter(param)
+      .orElse(parentSyntheticFunction.flatMap(parameterForSyntheticParameter(param, _, includingCaseClassCopyMethod)))
   }
 
   private def parameterForSyntheticParameter(
