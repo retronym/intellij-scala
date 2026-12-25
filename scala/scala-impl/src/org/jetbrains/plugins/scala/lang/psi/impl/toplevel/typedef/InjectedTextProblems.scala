@@ -60,6 +60,8 @@ object InjectedTextProblems {
 
     val annotator = new ScalaAnnotator
     member.depthFirst().foreach(annotator.annotate(_, typeAware = true, checkShouldInspect = false))
-    problems.result()
+    // Which modifiers a member may have is decided from where it is written, and this one is written nowhere.
+    val ownModifiers = member.getModifierList.getTextRange.shiftLeft(start)
+    problems.result().filterNot(problem => ownModifiers.contains(problem.range))
   }
 }

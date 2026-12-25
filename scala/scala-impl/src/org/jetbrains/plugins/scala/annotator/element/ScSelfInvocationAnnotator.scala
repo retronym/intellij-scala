@@ -29,7 +29,8 @@ object ScSelfInvocationAnnotator extends ElementAnnotator[ScSelfInvocation] {
 
     resolved match {
       case Seq(ScConstructorResolveResult(constr)) =>
-        if (constr.getTextRange.getStartOffset > element.getTextRange.getStartOffset) {
+        // offsets compare only within one file: a synthetic constructor is in a file of its own
+        if (constr.getContainingFile == element.getContainingFile && constr.getTextRange.getStartOffset > element.getTextRange.getStartOffset) {
           holder.createErrorAnnotation(element.thisElement, ScalaBundle.message("called.constructor.definition.must.precede"))
         }
       case _ =>

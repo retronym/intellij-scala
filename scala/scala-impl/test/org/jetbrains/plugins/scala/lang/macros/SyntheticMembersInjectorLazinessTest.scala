@@ -126,8 +126,12 @@ class SyntheticMembersInjectorLazinessTest extends ScalaHighlightingTestBase {
   /** Errors in injected text are not shown in the editor. `InjectedTextProblems` reports them to a test. */
   def testProblemsInInjectedText(): Unit = {
     register(new InjectsTypos)
-    getFixture.configureByText("typos.scala", "object O { class C }\n")
-    val o = getFixture.getFile.asInstanceOf[org.jetbrains.plugins.scala.lang.psi.api.ScalaFile].typeDefinitions.head
+    register(new InjectsConstructor)
+    getFixture.configureByText("typos.scala", "object First\nclass Asked(a: Int, b: Int)\nobject O { class C }\n")
+    val asked = getFixture.getFile.asInstanceOf[org.jetbrains.plugins.scala.lang.psi.api.ScalaFile].typeDefinitions(1)
+    org.junit.Assert.assertEquals(1, asked.syntheticMethods.size)
+    org.junit.Assert.assertEquals("", InjectedTextProblems.in(asked).mkString("\n"))
+    val o = getFixture.getFile.asInstanceOf[org.jetbrains.plugins.scala.lang.psi.api.ScalaFile].typeDefinitions(2)
     org.junit.Assert.assertEquals(
       """InjectsTypos: Cannot resolve symbol ???: at `???:` in `val typo = (???: Int).toString`
         |InjectsTypos: Cannot resolve symbol Missing at `Missing` in `val unknown: Missing = ???`
@@ -138,6 +142,11 @@ class SyntheticMembersInjectorLazinessTest extends ScalaHighlightingTestBase {
 }
 
 object SyntheticMembersInjectorLazinessTest {
+  class InjectsConstructor extends SyntheticMembersInjector {
+    override def injectFunctions(source: ScTypeDefinition): Seq[String] =
+      if (source.name == "Asked" && source.isInstanceOf[ScClass]) Seq("def this(a: Int) = this(a, 0)") else Seq.empty
+  }
+
   class InjectsTypos extends SyntheticMembersInjector {
     override def injectMembers(source: ScTypeDefinition): Seq[String] =
       if (source.name != "O") Seq.empty
@@ -150,6 +159,10 @@ object SyntheticMembersInjectorLazinessTest {
         "val ascribed = (null: C)",
         "val inBlock = { val x: C = null; 1 }",
         "val qualified = { val x: O.C = null; 1 }",
+        "val function: C => Int = (c: C) => 1",
+        "val tupled = { val t: (C, Int) = null; val c: C = t._1; 1 }",
+        "final def one: Int = 1",
+        "override def toString: String = \"\"",
       )
   }
 

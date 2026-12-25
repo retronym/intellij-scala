@@ -367,11 +367,14 @@ abstract class ScTemplateDefinitionImpl[T <: ScTemplateDefinition] private[impl]
               case e: ScExtendsBlock if e != null =>
                 val isUnderExtendsBlock =
                   isContextAncestor(e, place, true) || {
-                    // the nearest member may be a local definition inside a synthetic member
-                    val inSyntheticMember = place.parents.exists {
-                      case member: ScMember => member.isSynthetic
+                    val enclosingMember = place.parentOfType[ScMember]
+                    // In injected text the nearest member may be a local definition, and the place may be in a
+                    // desugared type, which is linked to the injected member by context only.
+                    def inInjectedMember = place.withContexts.takeWhile(_ ne this).exists {
+                      case member: ScMember => SyntheticMembersInjector.injectedBy(member).isDefined
                       case _                => false
                     }
+                    val inSyntheticMember = enclosingMember.exists(_.isSynthetic) || inInjectedMember
                     if (inSyntheticMember) isContextAncestor(this, place, true)
                     else                                       false
                   }
