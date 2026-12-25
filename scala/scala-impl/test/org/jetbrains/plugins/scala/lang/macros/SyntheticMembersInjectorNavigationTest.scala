@@ -93,6 +93,24 @@ class SyntheticMembersInjectorNavigationTest extends GoToDeclarationTestBase {
     org.junit.Assert.assertEquals(Prelude + "@data class Foo(count: Int) { def m = count }\nobject U { val foo: Foo = null; foo.withN(1); foo.withN(count = 2); foo.nInfo }", getFile.getText)
   }
 
+  /** What platform actions that know nothing of injected members navigate to. */
+  def testNavigationElementOfInjectedMethod(): Unit = {
+    def navigationElement(linked: Boolean): String = {
+      register(new Withers(linked))
+      configureFromFileText(Prelude + s"@data class Foo(n: Int)\nobject U { val foo: Foo = null; foo.with${CARET}N(1) }\n")
+      val target = getFile.findReferenceAt(getEditor.getCaretModel.getOffset).resolve().getNavigationElement
+      target.getText.linesIterator.next()
+    }
+    org.junit.Assert.assertEquals("n: Int", navigationElement(linked = true))
+  }
+
+  def testNavigationElementOfInjectedMethodWithoutLink(): Unit = {
+    register(new Withers(linked = false))
+    configureFromFileText(Prelude + s"@data class Foo(n: Int)\nobject U { val foo: Foo = null; foo.with${CARET}N(1) }\n")
+    val target = getFile.findReferenceAt(getEditor.getCaretModel.getOffset).resolve().getNavigationElement
+    org.junit.Assert.assertEquals("@data class Foo(n: Int)", target.getText)
+  }
+
   def testUsagesOfParameterWithoutLink(): Unit = {
     register(new Withers(linked = false))
     org.junit.Assert.assertEquals(Seq("n"), usagesOfParameter(Uses))
