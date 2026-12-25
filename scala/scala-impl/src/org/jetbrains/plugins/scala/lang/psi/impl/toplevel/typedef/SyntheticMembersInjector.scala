@@ -122,6 +122,16 @@ class SyntheticMembersInjector {
     * @return text of all parameter clauses, or `None` to keep the written ones
     */
   def rewriteConstructorParameters(source: ScClass): Option[String] = None
+
+  /**
+    * The written element an injected member stands for, such as the constructor parameter behind an accessor.
+    * Navigation from a use of the injected member leads there. Without one it leads to `source`.
+    *
+    * @param source   class, trait or object the member was injected into
+    * @param injected member created from the text this injector returned
+    * @return element in the source file
+    */
+  def sourceElement(source: ScTypeDefinition, injected: ScMember): Option[PsiElement] = None
 }
 
 object SyntheticMembersInjector {
@@ -184,6 +194,7 @@ object SyntheticMembersInjector {
         throw new RuntimeException(s"Failed to parse method for class $source: '$template'")
       function.syntheticNavigationElement = context
       function.syntheticContainingClass = source
+      injector.sourceElement(source, function).foreach(function.syntheticNavigationElement = _)
       builder += function
     } catch {
       case c: ControlFlowException => throw c
@@ -322,6 +333,7 @@ object SyntheticMembersInjector {
       member.syntheticContainingClass = context
 
       updateSynthetic(member, context)
+      injector.sourceElement(source, member).foreach(member.syntheticNavigationElement = _)
       if (!member.hasModifierProperty("override")) builder += member
     } catch {
       case c: ControlFlowException => throw c

@@ -259,6 +259,11 @@ object ScalaGoToDeclarationHandler {
           findSyntheticContextBoundInfo(parameter).flatMap(_.bound.nameIdOpt)
 
         parameterForSyntheticParameter(parameter).toSeq ++ contextBound
+      case named: ScNamedElement =>
+        named.nameContext match {
+          case member: ScValueOrVariable => Option(member.syntheticNavigationElement).toSeq
+          case _                         => Seq.empty
+        }
       case _ => Seq.empty
     }
 
