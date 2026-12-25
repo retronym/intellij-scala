@@ -367,8 +367,12 @@ abstract class ScTemplateDefinitionImpl[T <: ScTemplateDefinition] private[impl]
               case e: ScExtendsBlock if e != null =>
                 val isUnderExtendsBlock =
                   isContextAncestor(e, place, true) || {
-                    val enclosingMember = place.parentOfType[ScMember]
-                    if (enclosingMember.exists(_.isSynthetic)) isContextAncestor(this, place, true)
+                    // the nearest member may be a local definition inside a synthetic member
+                    val inSyntheticMember = place.parents.exists {
+                      case member: ScMember => member.isSynthetic
+                      case _                => false
+                    }
+                    if (inSyntheticMember) isContextAncestor(this, place, true)
                     else                                       false
                   }
 

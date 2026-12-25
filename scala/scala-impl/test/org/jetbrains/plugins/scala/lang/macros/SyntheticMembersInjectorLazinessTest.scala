@@ -5,7 +5,7 @@ import org.jetbrains.plugins.scala.annotator.ScalaHighlightingTestBase
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
 import org.jetbrains.plugins.scala.lang.psi.api.statements.{ScFunctionDefinition, ScPatternDefinition}
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScObject, ScTypeDefinition}
-import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.{InjectedTextProblems, SyntheticMembersInjector}
 
 import scala.collection.mutable
 
@@ -122,9 +122,37 @@ class SyntheticMembersInjectorLazinessTest extends ScalaHighlightingTestBase {
     finally SyntheticMembersInjector.onReentered = null
     org.junit.Assert.assertTrue(reported.toString, reported.contains("hiddenMembers"))
   }
+
+  /** Errors in injected text are not shown in the editor. `InjectedTextProblems` reports them to a test. */
+  def testProblemsInInjectedText(): Unit = {
+    register(new InjectsTypos)
+    getFixture.configureByText("typos.scala", "object O { class C }\n")
+    val o = getFixture.getFile.asInstanceOf[org.jetbrains.plugins.scala.lang.psi.api.ScalaFile].typeDefinitions.head
+    org.junit.Assert.assertEquals(
+      """InjectsTypos: Cannot resolve symbol ???: at `???:` in `val typo = (???: Int).toString`
+        |InjectsTypos: Cannot resolve symbol Missing at `Missing` in `val unknown: Missing = ???`
+        |InjectsTypos: Expression of type String doesn't conform to expected type Int at `""` in `val mismatch: Int = ""`""".stripMargin,
+      InjectedTextProblems.in(o).map(_.toString).mkString("\n")
+    )
+  }
 }
 
 object SyntheticMembersInjectorLazinessTest {
+  class InjectsTypos extends SyntheticMembersInjector {
+    override def injectMembers(source: ScTypeDefinition): Seq[String] =
+      if (source.name != "O") Seq.empty
+      else Seq(
+        "val fine = (??? : Int).toString",
+        "val typo = (???: Int).toString",
+        "val unknown: Missing = ???",
+        "val mismatch: Int = \"\"",
+        "val top: C = ???",
+        "val ascribed = (null: C)",
+        "val inBlock = { val x: C = null; 1 }",
+        "val qualified = { val x: O.C = null; 1 }",
+      )
+  }
+
   class ReentrantHiddenMembers extends SyntheticMembersInjector {
     override def hiddenMembers(source: ScTypeDefinition): Set[String] = {
       source.functions.foreach(_.parameters.foreach(_.isDefaultParam))

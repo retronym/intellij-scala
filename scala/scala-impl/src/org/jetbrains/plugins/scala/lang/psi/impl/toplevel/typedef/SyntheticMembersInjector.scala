@@ -246,6 +246,7 @@ object SyntheticMembersInjector {
         throw new RuntimeException(s"Failed to parse method for class $source: '$template'")
       function.syntheticNavigationElement = context
       function.syntheticContainingClass = source
+      function.putUserData(injectedByKey, injector)
       injector.sourceElement(source, function).foreach { element =>
         function.syntheticNavigationElement = element
         // named arguments of the injected method are then uses of the written parameters of the same names
@@ -284,6 +285,7 @@ object SyntheticMembersInjector {
       val td = ScalaPsiElementFactory.createTypeDefinitionWithContext(template, context, source)
       td.syntheticContainingClass = source
       updateSynthetic(td, context)
+      td.putUserData(injectedByKey, injector)
       builder += td
     } catch {
       case c: ControlFlowException => throw c
@@ -354,6 +356,11 @@ object SyntheticMembersInjector {
       }
   }
 
+  private val injectedByKey = Key.create[SyntheticMembersInjector]("SyntheticMembersInjector.injectedBy")
+
+  /** The injector whose text `member` was created from. */
+  def injectedBy(member: ScMember): Option[SyntheticMembersInjector] = Option(member.getUserData(injectedByKey))
+
   private val writtenParameterKey = Key.create[ScParameter]("SyntheticMembersInjector.writtenParameter")
 
   /** The written parameter that a parameter of a rewritten constructor stands for. */
@@ -407,6 +414,7 @@ object SyntheticMembersInjector {
       member.syntheticContainingClass = context
 
       updateSynthetic(member, context)
+      member.putUserData(injectedByKey, injector)
       injector.sourceElement(source, member).foreach(member.syntheticNavigationElement = _)
       if (!member.hasModifierProperty("override")) builder += member
     } catch {
