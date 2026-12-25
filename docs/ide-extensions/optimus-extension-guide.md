@@ -56,7 +56,18 @@ Behaviour worth knowing, all read from the implementation:
 - **Injectors run during indexing.** See rule 5.
 - **Errors inside injected text are silent.** Unresolved names or type errors in the text of an injected member are not reported anywhere; the member just has a wrong or missing type.
 
-PR 22 on retronym/intellij-scala prototypes three additions that are not upstream: `promotedParameters` (a plain constructor parameter becomes a member, as in a case class), `hiddenMembers` (a written member is removed so that an injected one can replace it), and `rewriteType` (a written type is seen as another type). The last two cover the `@async val` and `NodeFunction` rows of the table in section 1.
+PR 22 on retronym/intellij-scala prototypes additions that are not upstream:
+
+| Method | For | Entity plugin case |
+|---|---|---|
+| `promotedParameters` | a plain constructor parameter that becomes a member | none (`@data`-style plugins) |
+| `hiddenMembers` | a written member that is removed or replaced | `@async val` becomes a `def` |
+| `rewriteType` | a written type that is seen as another type | `A => B @node` is `NodeFunction1[A, B]` |
+| `rewriteModifiers` | changed modifiers | `@key` and `@indexed` members are final |
+| `rewriteConstructorParameters` | what callers of the primary constructor see | `@event` appends `validTime` |
+| `sourceElement` | the written element an injected member stands for, for navigation, find usages and rename of named arguments | a descriptor and the member it describes; `apply` and the constructor |
+
+Two test-time listeners come with them: one reports an injector that asks for a type while collecting (rule 2), the other an injector whose answer to a question about a class needs the answer to the same question (rule 3).
 
 ## 3. Rules for an injector
 
@@ -102,6 +113,8 @@ The names of the companion's members are then known from syntax alone, and each 
 Inside an injector for class `C`, use `C.members`, `C.functions` and the constructor's parameters. These are the declarations as written. `allVals`, `allMethods`, signature lookups by name and `supers` are computed from the member collection that the injector is part of, and re-enter it.
 
 The companion may read the class and the class may read the companion's written members, but not both directions through computed members.
+
+Some questions that look syntactic are not. Whether a method parameter has a default argument (`isDefaultParam`) looks at the overridden method, which needs the members of the class. In the example project that call, made while answering which members are hidden, recursed until the stack overflowed. Read the written default expression instead. The rule of thumb: anything that could be inherited is not syntax.
 
 ### Rule 4: assume the file is not parsed
 
