@@ -12,6 +12,14 @@ import org.jetbrains.plugins.scala.util.CommonQualifiedNames._
 
 class CaseClassAndCompanionMembersInjector extends SyntheticMembersInjector {
 
+  /** The parameters in the first clause of a case class are members without `val`. */
+  override def promotedParameters(source: ScClass): Set[String] =
+    if (!source.isCase) Set.empty
+    else source.constructor
+      .flatMap(_.parameterList.clauses.headOption)
+      .filterNot(_.isImplicit)
+      .fold(Set.empty[String])(_.parameters.map(_.name).toSet)
+
   override def injectFunctions(source: ScTypeDefinition): Seq[String] = {
     source match {
       case ObjectWithCaseClassCompanion(_, cls: ScClass) =>

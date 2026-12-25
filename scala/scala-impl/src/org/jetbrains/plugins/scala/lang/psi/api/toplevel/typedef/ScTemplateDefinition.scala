@@ -4,6 +4,7 @@ package typedef
 import com.intellij.psi._
 import com.intellij.psi.impl.source.tree.LeafPsiElement
 import org.jetbrains.annotations.Nullable
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector
 import org.jetbrains.plugins.scala.lang.psi.adapters.PsiClassAdapter
 import org.jetbrains.plugins.scala.lang.psi.api.base.ScPrimaryConstructor
 import org.jetbrains.plugins.scala.lang.psi.api.base.types.ScSelfTypeElement
@@ -112,7 +113,8 @@ object ScTemplateDefinition {
   implicit class SyntheticMembersExt(private val td: ScTemplateDefinition) extends AnyVal {
     //this method is not in the ScTemplateDefinition trait to avoid binary incompatible change
     def membersWithSynthetic: Seq[ScMember] =
-      td.members ++ td.syntheticMembers ++ td.syntheticMethods ++ td.syntheticTypeDefinitions
+      SyntheticMembersInjector.withoutHiddenMembers(td, td.members) ++
+        td.syntheticMembers ++ td.syntheticMethods ++ td.syntheticTypeDefinitions
 
   }
 

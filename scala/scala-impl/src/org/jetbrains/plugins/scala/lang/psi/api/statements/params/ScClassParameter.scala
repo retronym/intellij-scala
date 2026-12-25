@@ -46,7 +46,10 @@ trait ScClassParameter
    * the compiler still generates a field with `private[this]` modifier
    * However, we don't treat it as a member in most of the method usage place because from the class user POV the field is not accessibl
    */
-  def isClassMember: Boolean = isVal || isVar || isCaseClassPrimaryParameter
+  def isClassMember: Boolean = isVal || isVar || isPromotedByInjector
+
+  /** True if a [[org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector]] declares that the compiler turns this plain parameter into a public member. */
+  def isPromotedByInjector: Boolean
 
   /** Returns true if parameter is a class member ([[isClassMember]]) and has `private[this]` modifier */
   def isPrivateThis: Boolean

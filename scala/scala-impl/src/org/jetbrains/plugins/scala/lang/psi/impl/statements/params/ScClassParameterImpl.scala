@@ -7,6 +7,7 @@ import org.jetbrains.plugins.scala.extensions.{ObjectExt, PsiElementExt, ifReadA
 import org.jetbrains.plugins.scala.icons.Icons
 import org.jetbrains.plugins.scala.lang.lexer.ScalaTokenTypes
 import org.jetbrains.plugins.scala.lang.parser.ScalaElementType
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector
 import org.jetbrains.plugins.scala.lang.psi.api.ScalaElementVisitor
 import org.jetbrains.plugins.scala.lang.psi.api.statements.ScEnumCase
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params._
@@ -46,6 +47,8 @@ final class ScClassParameterImpl private(stub: ScParameterStub, node: ASTNode)
       case _ => false
     }
   }
+
+  override def isPromotedByInjector: Boolean = SyntheticMembersInjector.promotesParameter(this)
 
   override def isCaseClassPrimaryParameter: Boolean = containingClass match {
     case c: ScClass if c.isCase =>

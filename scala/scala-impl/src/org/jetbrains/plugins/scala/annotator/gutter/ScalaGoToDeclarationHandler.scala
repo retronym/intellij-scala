@@ -183,7 +183,9 @@ object ScalaGoToDeclarationHandler {
     val actualElement = ScNamedElement.adjusted(result.getActualElement)
     ScNamedElement.adjusted(result.element) match {
       case function: ScFunction if function.isSynthetic =>
-        Seq(function.syntheticCaseClass.getOrElse(actualElement))
+        // an injected method that an injector linked to a written element leads there, also when called as `Foo(...)`
+        val linked = Option(function.syntheticNavigationElement).filterNot(_.is[ScTypeDefinition])
+        Seq(function.syntheticCaseClass.orElse(linked).getOrElse(actualElement))
       case constr@Constructor.ofClass(`actualElement`) => Seq(constr)
       case element => Seq(actualElement, element) ++ result.innerResolveResult.map(r => ScNamedElement.adjusted(r.getElement))
     }
@@ -259,6 +261,11 @@ object ScalaGoToDeclarationHandler {
           findSyntheticContextBoundInfo(parameter).flatMap(_.bound.nameIdOpt)
 
         parameterForSyntheticParameter(parameter).toSeq ++ contextBound
+      case named: ScNamedElement =>
+        named.nameContext match {
+          case member: ScValueOrVariable => Option(member.syntheticNavigationElement).toSeq
+          case _                         => Seq.empty
+        }
       case _ => Seq.empty
     }
 

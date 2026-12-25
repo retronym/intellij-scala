@@ -7,6 +7,7 @@ import com.intellij.psi.{PsiClass, PsiElement, PsiMember, PsiModifier}
 import org.jetbrains.annotations.{Nullable, TestOnly}
 import org.jetbrains.plugins.scala.caches.{ModTracker, cached}
 import org.jetbrains.plugins.scala.extensions.{&, ObjectExt, Parent, StubBasedExt}
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
 import org.jetbrains.plugins.scala.lang.psi.api.base.ScPrimaryConstructor
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params.{ScClassParameter, ScParameterClause}
@@ -188,6 +189,9 @@ trait ScMember extends ScalaPsiElement with ScModifierListOwner with PsiMember {
   override def getNavigationElement: PsiElement = getContainingFile match {
     case s: ScalaFileImpl if s.isCompiled =>
       getSourceMirrorMember
+    case _ if SyntheticMembersInjector.injectedBy(this).isDefined && syntheticNavigationElement != null =>
+      // the written element an injector linked the member to, or the class it was injected into
+      syntheticNavigationElement
     case _ =>
       val resultForSyntheticDefinition = getNavigationElementForScalaLibrarySyntheticDefinition
       resultForSyntheticDefinition.getOrElse(this)
