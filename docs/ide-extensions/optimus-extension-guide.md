@@ -104,7 +104,7 @@ val x = {
 
 The example project uses this form for the entity plugin's descriptors and gets the same types as scalac, including for members whose inferred type goes through the companion twice.
 
-Errors inside injected text are not shown anywhere: a body that does not typecheck silently gets a wrong type. Generated text `(???: Foo).x`, without a space before the colon, is one such case: `???:` is a single operator identifier, the body has an error, and the member is typed with `Nothing` in place of the inferred type. A test that checks the type of each kind of injected member against scalac is the only thing that catches this.
+Errors inside injected text are not shown anywhere: a body that does not typecheck silently gets a wrong type. Generated text `(???: Foo).x`, without a space before the colon, is one such case: `???:` is a single operator identifier, the body has an error, and the member is typed with `Nothing` in place of the inferred type. `InjectedTextProblems.in` (section 2) reports it to a test, and a test that checks the type of each kind of injected member against scalac catches what is well typed but wrong.
 
 The names of the companion's members are then known from syntax alone, and each type is worked out on first use, when the collection is complete. A real cycle between two members is reported on those members, as for any recursive definition without a type annotation.
 
