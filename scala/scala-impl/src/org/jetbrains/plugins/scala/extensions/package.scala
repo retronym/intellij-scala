@@ -1239,7 +1239,7 @@ package object extensions {
             processName(toProcess.getName)
           }
         case t: ScTypedDefinition if t.isVal || t.isVar ||
-          (t.is[ScClassParameter] && t.asInstanceOf[ScClassParameter].isCaseClassPrimaryParameter) =>
+          (t.is[ScClassParameter] && t.asInstanceOf[ScClassParameter].isClassMember) =>
           PsiTypedDefinitionWrapper.processWrappersFor(
             t,
             concreteClassFor(t),

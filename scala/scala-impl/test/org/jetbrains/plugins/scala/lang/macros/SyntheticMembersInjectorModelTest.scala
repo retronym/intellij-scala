@@ -37,7 +37,7 @@ class SyntheticMembersInjectorModelTest extends ScalaHighlightingTestBase {
     "insideOther" -> "Error(n,Cannot resolve overloaded method 'n'); Error(n,Cannot resolve symbol n)",
   )
 
-  private def check(injector: SyntheticMembersInjector): Unit = {
+  private def check(injector: SyntheticMembersInjector, knownBroken: Map[String, String] = KnownBroken): Unit = {
     ApplicationManager.getApplication.getExtensionArea
       .getExtensionPoint(SyntheticMembersInjector.EP_NAME)
       .registerExtension(injector, getTestRootDisposable)
@@ -47,18 +47,19 @@ class SyntheticMembersInjectorModelTest extends ScalaHighlightingTestBase {
       val errors = errorsFromScalaCode(getFixture.getFile)
       line(name, if (errors.isEmpty) "ok" else errors.mkString("; "))
     }
-    val expected = Scenarios.map { case (name, _) => line(name, KnownBroken.getOrElse(name, "ok")) }
+    val expected = Scenarios.map { case (name, _) => line(name, knownBroken.getOrElse(name, "ok")) }
     org.junit.Assert.assertEquals(expected.mkString("\n"), actual.mkString("\n"))
   }
 
   def testFunctions(): Unit = check(new DataViaFunctions)
   def testMembers(): Unit = check(new DataViaMembers)
+  def testPromotion(): Unit = check(new DataViaPromotion, knownBroken = Map.empty)
 }
 
 object SyntheticMembersInjectorModelTest {
   private def isData(td: ScTypeDefinition): Boolean = td.annotations.exists(_.typeElement.getText == "data")
 
-  private def plainParams(c: ScClass) = c.parameters.filterNot(_.isClassMember)
+  private def plainParams(c: ScClass) = c.parameters.filterNot(p => p.isVal || p.isVar)
 
   private def companionApply(source: ScTypeDefinition): Seq[String] = source match {
     case o: ScObject =>
@@ -94,6 +95,16 @@ object SyntheticMembersInjectorModelTest {
       case c: ScClass if isData(c) => accessors(c, "val")
       case _                       => Nil
     }
+    override def injectFunctions(source: ScTypeDefinition): Seq[String] = source match {
+      case c: ScClass if isData(c) => withers(c)
+      case _                       => companionApply(source)
+    }
+  }
+
+  class DataViaPromotion extends SyntheticMembersInjector {
+    override def needsCompanionObject(source: ScTypeDefinition): Boolean = isData(source)
+    override def promotedParameters(source: ScClass): Set[String] =
+      if (isData(source)) plainParams(source).map(_.name).toSet else Set.empty
     override def injectFunctions(source: ScTypeDefinition): Seq[String] = source match {
       case c: ScClass if isData(c) => withers(c)
       case _                       => companionApply(source)

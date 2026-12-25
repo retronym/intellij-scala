@@ -9,8 +9,9 @@ import org.jetbrains.plugins.scala.components.libextensions.DynamicExtensionPoin
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
 import org.jetbrains.plugins.scala.lang.psi.api.base.types.ScTypeElement
 import org.jetbrains.plugins.scala.lang.psi.api.statements.ScFunction
+import org.jetbrains.plugins.scala.lang.psi.api.statements.params.ScClassParameter
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.templates.ScTemplateBody
-import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScMember, ScObject, ScTypeDefinition}
+import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScMember, ScObject, ScTypeDefinition}
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory
 
 import scala.collection.immutable.ArraySeq
@@ -60,6 +61,18 @@ class SyntheticMembersInjector {
   def injectSupers(source: ScTypeDefinition): Seq[String] = Seq.empty
 
   def injectMembers(source: ScTypeDefinition): Seq[String] = Seq.empty
+
+  /**
+    * Names of the plain primary constructor parameters of `source` that the compiler turns into public members,
+    * as `case class` does for its first parameter clause.
+    *
+    * This is asked while the members of `source` are being computed. The answer must come from the syntax of `source`
+    * alone: no resolve, no type inference, and no use of the members or supers of `source`.
+    *
+    * @param source class whose parameters are promoted
+    * @return names of the promoted parameters
+    */
+  def promotedParameters(source: ScClass): Set[String] = Set.empty
 }
 
 object SyntheticMembersInjector {
@@ -132,6 +145,17 @@ object SyntheticMembersInjector {
     }
     builder.result()
   }
+
+  def promotesParameter(parameter: ScClassParameter): Boolean = parameter.containingClass match {
+    case c: ScClass => promotedParameterNames(c).contains(parameter.name)
+    case _          => false
+  }
+
+  private def promotedParameterNames(source: ScClass): Set[String] =
+    cachedInUserData("promotedParameterNames", source, ModTracker.libraryAware(source)) {
+      implicit val ctx: Project = source.getProject
+      implementations.flatMap(_.promotedParameters(source)).toSet
+    }
 
   def needsCompanion(source: ScTypeDefinition): Boolean = {
     if (!source.isValid && DumbService.getInstance(source.getProject).isDumb) return false
