@@ -9,8 +9,9 @@ import org.jetbrains.plugins.scala.components.libextensions.DynamicExtensionPoin
 import org.jetbrains.plugins.scala.lang.psi.ScalaPsiUtil
 import org.jetbrains.plugins.scala.lang.psi.api.base.types.ScTypeElement
 import org.jetbrains.plugins.scala.lang.psi.api.statements.{ScFunction, ScValueOrVariable}
-import org.jetbrains.plugins.scala.lang.psi.api.toplevel.ScNamedElement
-import org.jetbrains.plugins.scala.lang.psi.api.statements.params.ScClassParameter
+import org.jetbrains.plugins.scala.lang.psi.api.base.ScModifierList
+import org.jetbrains.plugins.scala.lang.psi.api.toplevel.{ScModifierListOwner, ScNamedElement}
+import org.jetbrains.plugins.scala.lang.psi.api.statements.params.{ScClassParameter, ScParameters}
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.templates.ScTemplateBody
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef.{ScClass, ScMember, ScObject, ScTemplateDefinition, ScTypeDefinition}
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory
@@ -96,6 +97,31 @@ class SyntheticMembersInjector {
     * @return text of the replacement type, or `None` to keep the written type
     */
   def rewriteType(typeElement: ScTypeElement): Option[String] = None
+
+  /**
+    * The modifiers the compiler gives a class, member, constructor or parameter in place of the written ones,
+    * as source text such as `"final"` or `"private[this] final"`.
+    *
+    * This is asked for every declaration, so it should decide from the syntax of `owner` and return quickly.
+    * It must read the written modifiers from `written`, not from `owner`.
+    *
+    * @param owner   declaration as written
+    * @param written modifiers as written
+    * @return text of all modifiers of the declaration, or `None` to keep the written ones
+    */
+  def rewriteModifiers(owner: ScModifierListOwner, written: ScModifierList): Option[String] = None
+
+  /**
+    * The parameter clauses the compiler gives the primary constructor of `source` in place of the written ones,
+    * as source text such as `"(a: Int, validTime: Instant = ???)"`. Only the presence of a default argument matters.
+    *
+    * The class body still sees the written parameters. As for [[promotedParameters]], the answer must come from
+    * the syntax of `source` alone.
+    *
+    * @param source class whose primary constructor is changed
+    * @return text of all parameter clauses, or `None` to keep the written ones
+    */
+  def rewriteConstructorParameters(source: ScClass): Option[String] = None
 }
 
 object SyntheticMembersInjector {
@@ -230,6 +256,22 @@ object SyntheticMembersInjector {
       .flatMap(_.rewriteType(typeElement))
       .nextOption()
       .map(ScalaPsiElementFactory.createTypeElementFromText(_, typeElement.getContext, typeElement))
+  }
+
+  def rewrittenModifiers(owner: ScModifierListOwner, written: ScModifierList): Option[ScModifierList] = {
+    implicit val ctx: Project = owner.getProject
+    implementations.iterator
+      .flatMap(i => collecting(i)(i.rewriteModifiers(owner, written)))
+      .nextOption()
+      .map(ScalaPsiElementFactory.createModifierListWithContext(_, owner))
+  }
+
+  def rewrittenConstructorParameters(source: ScClass, context: PsiElement): Option[ScParameters] = {
+    implicit val ctx: Project = source.getProject
+    implementations.iterator
+      .flatMap(i => collecting(i)(i.rewriteConstructorParameters(source)))
+      .nextOption()
+      .map(ScalaPsiElementFactory.createClassParamClausesWithContext(_, context))
   }
 
   def needsCompanion(source: ScTypeDefinition): Boolean = {

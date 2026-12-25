@@ -22,7 +22,7 @@ import org.jetbrains.annotations.{NonNls, Nullable}
 import org.jetbrains.plugins.scala.extensions._
 import org.jetbrains.plugins.scala.lang.lexer.{ScalaKeywordTokenType, ScalaModifier, ScalaTokenType, ScalaTokenTypes}
 import org.jetbrains.plugins.scala.lang.parser.ScalaElementType
-import org.jetbrains.plugins.scala.lang.parser.parsing.base.Import
+import org.jetbrains.plugins.scala.lang.parser.parsing.base.{Import, Modifier}
 import org.jetbrains.plugins.scala.lang.parser.parsing.builder.{ScalaPsiBuilder, ScalaPsiBuilderImpl}
 import org.jetbrains.plugins.scala.lang.parser.parsing.top.TmplDef
 import org.jetbrains.plugins.scala.lang.parser.parsing.top.params.ClassParamClauses
@@ -1402,6 +1402,13 @@ object ScalaPsiElementFactory {
     implicit val project: Project = (if (context == null) child else context).getProject
     createElementWithContext[E](text, context, child, ScalaFeatures.forPsiOrDefault(context))(parse)
   }
+
+  def createModifierListWithContext(@NonNls text: String, context: PsiElement): ScModifierList =
+    createElementWithContext[ScModifierList](text, context, null) { implicit builder =>
+      val marker = builder.mark()
+      while (Modifier()) {}
+      marker.done(ScalaElementType.MODIFIERS)
+    }
 
   def createEmptyModifierList(context: PsiElement): ScModifierList =
     createElementWithContext[ScModifierList]("", context, null) {

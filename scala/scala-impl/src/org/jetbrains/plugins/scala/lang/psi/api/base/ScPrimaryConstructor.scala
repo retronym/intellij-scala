@@ -6,6 +6,7 @@ import org.jetbrains.plugins.scala.lang.psi.api.statements.ScParameterOwner
 import org.jetbrains.plugins.scala.lang.psi.api.statements.params._
 import org.jetbrains.plugins.scala.lang.psi.api.toplevel.typedef._
 import org.jetbrains.plugins.scala.lang.psi.impl.ScalaPsiElementFactory
+import org.jetbrains.plugins.scala.lang.psi.impl.toplevel.typedef.SyntheticMembersInjector
 import org.jetbrains.plugins.scala.lang.psi.light.ScPrimaryConstructorWrapper
 
 import scala.collection.immutable.ArraySeq
@@ -46,7 +47,13 @@ trait ScPrimaryConstructor extends ScMember with ScMethodLike {
       def emptyParameterList: ScParameterClause =
         ScalaPsiElementFactory.createEmptyClassParamClauseWithContext(parameterList)
 
-      val clausesWithInitialEmpty = parameterList.clauses match {
+      val clauses = containingClass match {
+        case c: ScClass =>
+          SyntheticMembersInjector.rewrittenConstructorParameters(c, parameterList).fold(parameterList.clauses)(_.clauses)
+        case _ => parameterList.clauses
+      }
+
+      val clausesWithInitialEmpty = clauses match {
         case Seq()                                   => Seq(emptyParameterList)
         case Seq(clause) if clause.isImplicit => Seq(emptyParameterList, clause)
         case clauses                                 => clauses
